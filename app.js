@@ -560,16 +560,28 @@ async function descargar(tipo) {
       data = await INF.excel(await datosInforme(false));
     }
     const borr = datosMes(imes()).cerrado ? "" : "-borrador";
-    $("#i-msg").innerHTML = "";
-    await downloads.save({filename: `Nota-gastos-${imes()}${borr}.${tipo === "pdf" ? "pdf" : "xlsx"}`, data: new Blob([data])});
-    msg("#i-msg", fallos ? "err" : "ok", tipo === "pdf" ? (fallos ? `PDF generado, pero ${fallos} ${fallos === 1 ? "ticket no se pudo incluir" : "tickets no se pudieron incluir"} en el anexo.` : "PDF generado.") : "Excel generado.");
+    const nombre = `Nota-gastos-${imes()}${borr}.${tipo === "pdf" ? "pdf" : "xlsx"}`;
+    const mime = tipo === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const url = URL.createObjectURL(new Blob([data], {type: mime}));
+    const aviso = tipo === "pdf" ? (fallos ? `PDF listo, pero ${fallos} ${fallos === 1 ? "ticket no se pudo incluir" : "tickets no se pudieron incluir"} en el anexo.` : "PDF listo.") : "Excel listo.";
+    // Botones con su propio toque: en el móvil el menú Compartir necesita que el usuario pulse justo antes.
+    $("#i-msg").innerHTML = `<div class="aviso ${fallos ? "err" : "ok"}">${esc(aviso)}${borr ? " Es un borrador: el mes sigue abierto." : ""}</div>
+      <div class="fila" style="margin-top:8px">
+        <a class="btn" style="margin:0;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center" href="${url}" target="_blank" rel="noopener" ${tipo === "pdf" ? "" : `download="${esc(nombre)}"`}>${tipo === "pdf" ? "Abrir para ver o imprimir" : "Abrir Excel"}</a>
+        <button class="btn sec" style="margin:0" id="i-guardar">Guardar o compartir</button>
+      </div>`;
+    $("#i-msg").scrollIntoView({block: "center", behavior: "smooth"});
+    $("#i-guardar").onclick = async () => {
+      try { await downloads.save({filename: nombre, data: new Blob([data], {type: mime})}); }
+      catch (e) { if (!(e && e.code === "declined")) msg("#i-msg", "err", "No se pudo guardar el archivo. Usa el botón Abrir."); }
+    };
   } catch (e) {
     const c = e && e.code;
     if (c === "declined") msg("#i-msg", "info", "Descarga cancelada.");
     else if (c === "host_unavailable") msg("#i-msg", "err", "Esta app no puede guardar archivos aquí. Ábrela en el navegador o en el ordenador para descargarlo.");
     else if (e && e.message === "lib") msg("#i-msg", "err", "No se pudo cargar el generador. Revisa la conexión e inténtalo de nuevo.");
     else msg("#i-msg", "err", "No se pudo generar el archivo. Inténtalo de nuevo.");
-  } finally { btn.textContent = txt; renderInf(); }
+  } finally { btn.textContent = txt; const m = $("#i-msg").innerHTML; renderInf(); if (m && !$("#i-msg").innerHTML) $("#i-msg").innerHTML = m; }
 }
 $("#i-pdf").onclick = () => descargar("pdf");
 $("#i-xls").onclick = () => descargar("xlsx");
