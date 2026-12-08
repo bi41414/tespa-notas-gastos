@@ -45,6 +45,18 @@ Una sola vez, desde el ordenador y con la misma cuenta de Google de Firebase:
 4. Arriba, en el desplegable de funciones, elige **instalar** y pulsa **Ejecutar**. Acepta los permisos (Google avisará de que la app no está verificada: es tu propio script; pulsa "Configuración avanzada" > "Ir a…").
 5. Listo: en la carpeta **TESPA Notas de gastos** de tu Drive aparece "Copia de seguridad", con la hoja **Copia de seguridad gastos** (una pestaña por mes) y las fotos de los tickets. Se actualiza cada noche a las 3:00 (hora de Bogotá).
 
+### Guardar los informes en Drive al generarlos
+
+Con el mismo script (después de los pasos anteriores):
+
+1. En el editor de Apps Script, arriba a la derecha: **Implementar** > **Nueva implementación**.
+2. En la rueda dentada de "Seleccionar tipo" elige **Aplicación web**.
+3. Descripción: `Informes`. **Ejecutar como: Yo**. **Quién tiene acceso: Cualquier usuario**. Pulsa **Implementar** (y acepta permisos si los pide).
+4. Copia la **URL de la aplicación web** (empieza por `https://script.google.com/macros/s/` y termina en `/exec`).
+5. En la app, pestaña **Informes**, pégala en **Copia de los informes en Google Drive**.
+
+Desde entonces, cada PDF o Excel que generes se guarda también en **TESPA Notas de gastos / Informes / AAAA**. Si generas otra vez el mismo mes, se sustituye; al cerrar el mes, el borrador se quita. Solo se aceptan envíos de tu usuario de la app (el primero que envía un informe). Si cambias el código del script, haz **Implementar > Gestionar implementaciones > editar > Versión nueva** para que la URL siga igual.
+
 ## Archivos
 
 | Archivo | Para qué sirve |

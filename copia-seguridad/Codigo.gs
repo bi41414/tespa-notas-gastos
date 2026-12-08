@@ -6,12 +6,16 @@
  *  - Las fotos de los tickets como JPG en "Copia de seguridad / Tickets / AAAA-MM".
  * Es una segunda copia: los datos originales siguen en Firebase.
  *
+ * Además recibe los informes (PDF y Excel) que genera la app y los guarda en "Informes" dentro de la carpeta.
+ * Para eso el script se publica como "Aplicación web" (ver LEEME.md) y su URL se pega en la app, en Informes.
+ *
  * Puesta en marcha (una sola vez): ejecuta la función `instalar` y acepta los permisos.
  */
 const PROYECTO = 'tespa-notas-gastos';          // ID del proyecto de Firebase
 const CARPETA_ID = '1DrtYTLyEazwy3CdtFPGlVBiHlwyWPT1c'; // carpeta "TESPA Notas de gastos" de tu Drive
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROYECTO + '/databases/(default)/documents';
 const ZONA = 'America/Bogota';
+const API_KEY = 'AIzaSyDTptjo-ISQvlas_IIAQvg61ViGrxnpVHo'; // clave web pública de Firebase (la misma de firebase-config.js)
 
 function instalar() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -136,3 +140,44 @@ function hoja_() {
   primera.getRange('A1').setValue('Copia de seguridad automática de TESPA Notas de gastos. No edites estas pestañas: se rellenan solas cada noche.');
   return ss;
 }
+
+// ---------- Informes desde la app (Aplicación web) ----------
+// La app envía {token, nombre, b64}. El token es el de la sesión de Firebase y se comprueba con Google.
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+    const uid = verificar_(d.token);
+    const nombre = String(d.nombre || '').replace(/[^\w.\- ]/g, '_').slice(0, 80);
+    if (!/^Nota-gastos-\d{4}-\d{2}(-borrador)?\.(pdf|xlsx)$/.test(nombre)) throw new Error('nombre no válido');
+    const mime = nombre.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const dir = subcarpeta_(subcarpeta_(carpeta_(), 'Informes'), nombre.slice(12, 16));
+    // Se sustituye la versión anterior del mismo informe; si el mes ya está cerrado, se quita el borrador.
+    [nombre, nombre.replace('.', '-borrador.')].forEach(function (n) {
+      if (n === nombre || !/-borrador/.test(nombre)) {
+        const it = dir.getFilesByName(n);
+        while (it.hasNext()) it.next().setTrashed(true);
+      }
+    });
+    const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(d.b64), mime, nombre));
+    return json_({ ok: true, url: f.getUrl(), carpeta: dir.getUrl(), uid: uid });
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+function doGet() { return json_({ ok: true, app: 'TESPA Notas de gastos' }); }
+function verificar_(token) {
+  if (!token) throw new Error('sin sesión');
+  const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('sesión no válida');
+  const uid = (JSON.parse(r.getContentText()).users || [{}])[0].localId;
+  if (!uid) throw new Error('sesión no válida');
+  // El primer usuario que envía un informe queda registrado; después solo se aceptan sus envíos.
+  // Para cambiarlo: Configuración del proyecto > Propiedades del script > borra UID_APP.
+  const props = PropertiesService.getScriptProperties();
+  const dueno = props.getProperty('UID_APP');
+  if (!dueno) props.setProperty('UID_APP', uid);
+  else if (dueno !== uid) throw new Error('usuario no autorizado');
+  return uid;
+}
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

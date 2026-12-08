@@ -122,6 +122,21 @@ const descargas = {
 };
 
 
+// Copia del informe en Google Drive, a través de la aplicación web de Apps Script (copia-seguridad/Codigo.gs).
+window.subirDrive = async (url, nombre, blob) => {
+  if (!auth.currentUser) throw new Error('sin sesión');
+  const token = await auth.currentUser.getIdToken();
+  const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token, nombre, b64 }) });
+  } catch (e) { throw new Error('sin conexión con Drive'); }
+  let j = null; try { j = await res.json(); } catch (e) {}
+  if (!j) throw new Error('respuesta no válida (revisa que la aplicación web tenga acceso "Cualquier usuario")');
+  if (!j.ok) throw new Error(j.error || 'error');
+  return j;
+};
+
 const CATS = {Operativo:["Comida","Combustible","Compra material","Otros"], Viaje:["Comida/cena","Taxis","Tiquetes","Otros"]};
 const DIVISAS = ["EUR","COP","USD","MXN","PEN","CLP","ARS","BRL","GBP","CHF"];
 const PAISES = ["Colombia","España","Panamá","México","Perú","Chile","Ecuador","Argentina","Brasil","Estados Unidos","Costa Rica","República Dominicana","Guatemala","Venezuela","Uruguay","Paraguay","Bolivia","Portugal","Francia","Alemania","Italia","Reino Unido"];
@@ -475,6 +490,8 @@ function renderInf() {
     i.value = actuales[i.dataset.d] !== undefined && document.activeElement && document.activeElement.dataset && document.activeElement.dataset.d === i.dataset.d ? actuales[i.dataset.d] : (v ? String(v).replace(".", ",") : "");
     i.disabled = dm.cerrado;
   }
+  $("#i-drive-box").classList.toggle("oculto", !window.subirDrive);
+  if (document.activeElement !== $("#i-drive")) $("#i-drive").value = config.driveUrl || "";
   if (document.activeElement !== $("#i-ant")) $("#i-ant").value = dm.anticipo ? fmt(dm.anticipo) : "";
   for (const id of ["#i-ant", "#i-nombre", "#i-dep"]) $(id).disabled = dm.cerrado;
   pintando = false;
@@ -506,6 +523,12 @@ $("#i-tasas").addEventListener("change", e => {
   const v = parseFloat(i.value.replace(/\s/g, "").replace(",", "."));
   const t = {...datosMes(imes()).tasas}; if (v > 0) t[i.dataset.d] = v; else delete t[i.dataset.d];
   guardarMes({tasas: t}).then(renderInf);
+});
+$("#i-drive").addEventListener("change", () => {
+  const v = $("#i-drive").value.trim();
+  if (v && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(v)) { $("#i-drive-info").textContent = "Esa URL no parece la de la aplicación web: debe empezar por https://script.google.com/macros/s/ y terminar en /exec."; return; }
+  if (col) col.doc("_config").set({driveUrl: v}).catch(() => {});
+  $("#i-drive-info").textContent = v ? "Guardado. Los próximos informes se copiarán en Drive." : "Copia en Drive desactivada.";
 });
 $("#i-ant").addEventListener("change", () => { const v = leerImporte($("#i-ant").value || "0"); guardarMes({anticipo: v > 0 ? Math.round(v*100)/100 : 0}).then(renderInf); });
 const guardarConfig = () => col && col.doc("_config").set({nombre: $("#i-nombre").value.trim(), departamento: $("#i-dep").value.trim()}).catch(() => {});
@@ -571,6 +594,16 @@ async function descargar(tipo) {
         <button class="btn sec" style="margin:0" id="i-guardar">Guardar o compartir</button>
       </div>`;
     $("#i-msg").scrollIntoView({block: "center", behavior: "smooth"});
+    if (window.subirDrive && config.driveUrl) {
+      $("#i-msg").insertAdjacentHTML("beforeend", `<div class="aviso info" id="i-drive-est" style="margin-top:8px">Guardando copia en Drive…</div>`);
+      window.subirDrive(config.driveUrl, nombre, new Blob([data], {type: mime})).then(r => {
+        const e = $("#i-drive-est"); if (!e) return;
+        e.className = "aviso ok"; e.innerHTML = `Guardado en Drive. <a href="${esc(r.carpeta || r.url)}" target="_blank" rel="noopener">Abrir la carpeta</a>`;
+      }).catch(err => {
+        const e = $("#i-drive-est"); if (!e) return;
+        e.className = "aviso err"; e.textContent = "No se pudo guardar en Drive: " + (err && err.message || "error") + ". El archivo sigue disponible con los botones de arriba.";
+      });
+    }
     $("#i-guardar").onclick = async () => {
       try { await downloads.save({filename: nombre, data: new Blob([data], {type: mime})}); }
       catch (e) { if (!(e && e.code === "declined")) msg("#i-msg", "err", "No se pudo guardar el archivo. Usa el botón Abrir."); }
