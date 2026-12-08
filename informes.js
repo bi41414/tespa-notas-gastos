@@ -11,15 +11,19 @@ const INF = (() => {
     const orden = (a, b) => a.fecha.localeCompare(b.fecha) || (a.creado || 0) - (b.creado || 0);
     const ops = inf.gastos.filter(g => g.tipo === "Operativo").sort(orden).map((g, i) => ({...g, ref: "OP-" + String(i+1).padStart(2,"0")}));
     const via = inf.gastos.filter(g => g.tipo === "Viaje").sort(orden).map((g, i) => ({...g, ref: "VI-" + String(i+1).padStart(2,"0")}));
-    const porDiv = {}, porCat = {};
+    const porDiv = {}, porDivEq = {}, porCat = {}, porPago = {};
     for (const g of [...ops, ...via]) {
-      g.tasa = g.divisa === inf.base ? 1 : Number(inf.tasas[g.divisa] || 0);
-      g.eq = r2(g.importe * g.tasa);
+      // Equivalente en euros: el total en EUR que indicó el empleado; si no lo hay (gastos antiguos), la tasa del mes.
+      g.eq = g.divisa === inf.base ? r2(g.importe) : g.importeEur > 0 ? r2(g.importeEur) : r2(g.importe * Number(inf.tasas[g.divisa] || 0));
+      g.tasa = g.importe ? g.eq / g.importe : 0;
+      g.pagoTxt = g.pago === "Tarjeta de crédito" ? "Tarjeta" : "Contado";
       porDiv[g.divisa] = (porDiv[g.divisa] || 0) + g.importe;
+      porDivEq[g.divisa] = r2((porDivEq[g.divisa] || 0) + g.eq);
+      porPago[g.pagoTxt] = r2((porPago[g.pagoTxt] || 0) + g.eq);
       const k = g.tipo + "|" + g.categoria; porCat[k] = r2((porCat[k] || 0) + g.eq);
     }
     const totOp = r2(ops.reduce((s, g) => s + g.eq, 0)), totVi = r2(via.reduce((s, g) => s + g.eq, 0));
-    return {ops, via, porDiv, porCat, totOp, totVi, total: r2(totOp + totVi)};
+    return {ops, via, porDiv, porDivEq, porCat, porPago, totOp, totVi, total: r2(totOp + totVi)};
   }
   const periodo = inf => `${MESES[inf.mes-1][0].toUpperCase()}${MESES[inf.mes-1].slice(1)} ${inf.anio}`;
   const ultimoDia = inf => new Date(inf.anio, inf.mes, 0).getDate();
@@ -94,30 +98,33 @@ const INF = (() => {
     const cats = Object.keys(P.porCat).sort();
     y = tabla(["Tipo", "Categoría", `Total ${base}`], cats.map(k => { const [t, c] = k.split("|"); return [t, c, fmt(P.porCat[k])]; }),
               ["", "Total", fmt(P.total)], {y, num: [2], cols: {0: {cellWidth: 40}, 2: {cellWidth: 44}}}) + 8;
+    y = h2("Resumen por forma de pago", y);
+    y = tabla(["Forma de pago", `Total ${base}`], ["Contado", "Tarjeta"].filter(p => P.porPago[p] != null).map(p => [p === "Tarjeta" ? "Tarjeta de crédito" : "Contado", fmt(P.porPago[p])]),
+              ["Total", fmt(P.total)], {y, num: [1], cols: {1: {cellWidth: 44}}}) + 8;
     y = h2("Importes por divisa original", y);
     const divs = Object.keys(P.porDiv).sort();
-    y = tabla(["Divisa", "Importe original", `Tasa a ${base}`, `Equivalente ${base}`],
-              divs.map(d => { const t = d === base ? 1 : Number(inf.tasas[d] || 0); return [d, fmt(P.porDiv[d]), d === base ? "—" : fmt(t, 6), fmt(P.porDiv[d] * t)]; }),
+    y = tabla(["Divisa", "Importe original", "Cambio medio", `Equivalente ${base}`],
+              divs.map(d => [d, fmt(P.porDiv[d]), d === base ? "—" : fmt(P.porDiv[d] ? P.porDivEq[d] / P.porDiv[d] : 0, 6), fmt(P.porDivEq[d])]),
               null, {y, num: [1, 2, 3]});
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...GRIS);
-    doc.text(`Tasas de cambio aplicadas: ${inf.fuente || "indicadas por el empleado al cierre"}.`, L, y + 4);
+    doc.text(`Los gastos en otras monedas se valoran por el total en euros indicado en cada gasto${inf.fuente ? " (" + inf.fuente + ")" : ""}.`, L, y + 4, {maxWidth: W});
 
     // Detalle
     doc.addPage(); cab();
     y = h2("Detalle de gastos operativos", 38);
     if (P.ops.length) {
-      y = tabla(["Ref.", "Fecha", "Categoría", "Comentarios", "Divisa", "Importe", `Equiv. ${base}`, "Ticket"],
-                P.ops.map(g => [g.ref, fF(g.fecha), g.categoria, g.comentario || "", g.divisa, fmt(g.importe), fmt(g.eq), ticketTxt(g)]),
-                ["", "", "Total operativos", "", "", "", fmt(P.totOp), ""],
-                {y, num: [5, 6], cols: {0: {cellWidth: 13}, 1: {cellWidth: 18}, 2: {cellWidth: 25}, 4: {cellWidth: 12}, 5: {cellWidth: 23}, 6: {cellWidth: 20}, 7: {cellWidth: 21}}}) + 8;
+      y = tabla(["Ref.", "Fecha", "Categoría", "Comentarios", "Pago", "Divisa", "Importe", `Equiv. ${base}`, "Ticket"],
+                P.ops.map(g => [g.ref, fF(g.fecha), g.categoria, g.comentario || "", g.pagoTxt, g.divisa, fmt(g.importe), fmt(g.eq), ticketTxt(g)]),
+                ["", "", "Total operativos", "", "", "", "", fmt(P.totOp), ""],
+                {y, num: [6, 7], cols: {0: {cellWidth: 12}, 1: {cellWidth: 18}, 2: {cellWidth: 23}, 4: {cellWidth: 15}, 5: {cellWidth: 12}, 6: {cellWidth: 22}, 7: {cellWidth: 19}, 8: {cellWidth: 20}}}) + 8;
     } else { doc.setFontSize(8); doc.setTextColor(...GRIS); doc.setFont("helvetica", "normal"); doc.text("Sin gastos operativos este mes.", L, y + 4); y += 12; }
     if (y > 250) { doc.addPage(); cab(); y = 38; }
     y = h2("Detalle de gastos de viaje", y);
     if (P.via.length) {
-      y = tabla(["Ref.", "Fecha", "País", "Concepto", "Comentarios", "Divisa", "Importe", `Equiv. ${base}`, "Ticket"],
-                P.via.map(g => [g.ref, fF(g.fecha), g.pais, g.categoria, g.comentario || "", g.divisa, fmt(g.importe), fmt(g.eq), ticketTxt(g)]),
-                ["", "", "", "Total viajes", "", "", "", fmt(P.totVi), ""],
-                {y, num: [6, 7], cols: {0: {cellWidth: 12}, 1: {cellWidth: 18}, 2: {cellWidth: 18}, 3: {cellWidth: 20}, 5: {cellWidth: 12}, 6: {cellWidth: 21}, 7: {cellWidth: 19}, 8: {cellWidth: 21}}}) + 8;
+      y = tabla(["Ref.", "Fecha", "País", "Concepto", "Comentarios", "Pago", "Divisa", "Importe", `Equiv. ${base}`, "Ticket"],
+                P.via.map(g => [g.ref, fF(g.fecha), g.pais, g.categoria, g.comentario || "", g.pagoTxt, g.divisa, fmt(g.importe), fmt(g.eq), ticketTxt(g)]),
+                ["", "", "", "Total viajes", "", "", "", "", fmt(P.totVi), ""],
+                {y, num: [7, 8], cols: {0: {cellWidth: 11}, 1: {cellWidth: 17}, 2: {cellWidth: 16}, 3: {cellWidth: 19}, 5: {cellWidth: 14}, 6: {cellWidth: 11}, 7: {cellWidth: 20}, 8: {cellWidth: 18}, 9: {cellWidth: 20}}}) + 8;
     } else { doc.setFontSize(8); doc.setTextColor(...GRIS); doc.setFont("helvetica", "normal"); doc.text("Sin gastos de viaje este mes.", L, y + 4); y += 12; }
     // Firmas
     if (y > 235) { doc.addPage(); cab(); y = 38; }
@@ -186,7 +193,7 @@ const INF = (() => {
     enc(ws, f, ["Tipo", "Categoría", `Total ${base}`]);
     const ini = f + 1;
     cats.forEach((k, i) => {
-      const r = ini + i, [t, c] = k.split("|"), hoja = t === "Operativo" ? "Operativos" : "Viajes", [cc, ce] = t === "Operativo" ? ["C", "H"] : ["D", "I"];
+      const r = ini + i, [t, c] = k.split("|"), hoja = t === "Operativo" ? "Operativos" : "Viajes", [cc, ce] = t === "Operativo" ? ["C", "I"] : ["D", "J"];
       ws.getCell(r, 1).value = t; ws.getCell(r, 2).value = c;
       ws.getCell(r, 3).value = {formula: `SUMIF('${hoja}'!${cc}:${cc},B${r},'${hoja}'!${ce}:${ce})`, result: P.porCat[k]}; ws.getCell(r, 3).numFmt = NUM;
       for (let j = 1; j <= 3; j++) { ws.getCell(r, j).font = fTxt; ws.getCell(r, j).border = fina; }
@@ -201,14 +208,21 @@ const INF = (() => {
     ws.getCell(r + 2, 2).value = "Total a reembolsar"; ws.getCell(r + 2, 2).font = fA;
     ws.getCell(r + 2, 3).value = {formula: `C${r}-C${r + 1}`, result: r2(P.total - (inf.anticipo || 0))}; ws.getCell(r + 2, 3).numFmt = NUM; ws.getCell(r + 2, 3).font = fA;
     r = tasasFila;
-    enc(ws, r, ["Divisa", `Tasa a ${base}`, "Fuente"]);
-    const ti = r + 1;
-    divs.forEach((d, i) => {
-      ws.getCell(ti + i, 1).value = d; ws.getCell(ti + i, 1).font = fTxt;
-      ws.getCell(ti + i, 2).value = d === base ? 1 : Number(inf.tasas[d] || 0); ws.getCell(ti + i, 2).numFmt = TASA; ws.getCell(ti + i, 2).font = fTxt;
-      ws.getCell(ti + i, 3).value = d === base ? "—" : (inf.fuente || "indicada al cierre"); ws.getCell(ti + i, 3).font = fG;
+    enc(ws, r, ["Forma de pago", `Total ${base}`]);
+    ["Contado", "Tarjeta"].forEach((p, i) => {
+      const rr = r + 1 + i, nombre = p === "Tarjeta" ? "Tarjeta de crédito" : "Contado";
+      ws.getCell(rr, 1).value = nombre; ws.getCell(rr, 1).font = fTxt;
+      ws.getCell(rr, 2).value = {formula: `SUMIF(Operativos!E:E,"${p}",Operativos!I:I)+SUMIF(Viajes!F:F,"${p}",Viajes!J:J)`, result: P.porPago[p] || 0};
+      ws.getCell(rr, 2).numFmt = NUM; ws.getCell(rr, 2).font = fTxt;
     });
-    const rng = `Resumen!$A$${ti}:$B$${ti + divs.length - 1}`;
+    r += 4;
+    enc(ws, r, ["Divisa", "Importe original", `Equivalente ${base}`]);
+    divs.filter(d => P.porDiv[d] != null).forEach((d, i) => {
+      const rr = r + 1 + i;
+      ws.getCell(rr, 1).value = d; ws.getCell(rr, 1).font = fTxt;
+      ws.getCell(rr, 2).value = P.porDiv[d]; ws.getCell(rr, 2).numFmt = NUM; ws.getCell(rr, 2).font = fTxt;
+      ws.getCell(rr, 3).value = P.porDivEq[d]; ws.getCell(rr, 3).numFmt = NUM; ws.getCell(rr, 3).font = fTxt;
+    });
     [22, 26, 16, 46].forEach((w, i) => ws.getColumn(i + 1).width = w);
 
     const detalle = (nombre, titulo, gastos, cols, fila, anchos, total) => {
@@ -218,7 +232,7 @@ const INF = (() => {
         const rr = 5 + i, vals = fila(g, rr);
         vals.forEach((v, j) => { const c = w.getCell(rr, j + 1); c.value = v; c.font = fTxt; c.border = fina; if (v instanceof Date) c.numFmt = "dd/mm/yyyy"; });
         w.getCell(rr, cImp).numFmt = NUM; w.getCell(rr, cTasa).numFmt = TASA; w.getCell(rr, cEq).numFmt = NUM;
-        w.getCell(rr, n - 5).alignment = {wrapText: true, vertical: "top"};
+        w.getCell(rr, n - 6).alignment = {wrapText: true, vertical: "top"};
       });
       const fin = 4 + gastos.length, tr = fin + 1, L = c => String.fromCharCode(64 + c);
       w.getCell(tr, 2).value = "Total";
@@ -230,13 +244,13 @@ const INF = (() => {
     };
     const fecha = s => new Date(s + "T12:00:00");
     detalle("Operativos", "Gastos operativos", P.ops,
-      ["Ref.", "Fecha", "Categoría", "Comentarios", "Divisa", "Importe", "Tasa", `Equiv. ${base}`, "Ticket"],
-      (g, i) => [g.ref, fecha(g.fecha), g.categoria, g.comentario || "", g.divisa, g.importe, {formula: `VLOOKUP(E${i},${rng},2,FALSE)`, result: g.tasa}, {formula: `ROUND(F${i}*G${i},2)`, result: g.eq}, ticketTxt(g)],
-      [9, 12, 18, 36, 8, 14, 11, 14, 13], P.totOp);
+      ["Ref.", "Fecha", "Categoría", "Comentarios", "Pago", "Divisa", "Importe", "Tasa", `Equiv. ${base}`, "Ticket"],
+      (g, i) => [g.ref, fecha(g.fecha), g.categoria, g.comentario || "", g.pagoTxt, g.divisa, g.importe, g.tasa, g.eq, ticketTxt(g)],
+      [9, 12, 18, 36, 10, 8, 14, 11, 14, 13], P.totOp);
     detalle("Viajes", "Gastos de viaje", P.via,
-      ["Ref.", "Fecha", "País", "Concepto", "Comentarios", "Divisa", "Importe", "Tasa", `Equiv. ${base}`, "Ticket"],
-      (g, i) => [g.ref, fecha(g.fecha), g.pais, g.categoria, g.comentario || "", g.divisa, g.importe, {formula: `VLOOKUP(F${i},${rng},2,FALSE)`, result: g.tasa}, {formula: `ROUND(G${i}*H${i},2)`, result: g.eq}, ticketTxt(g)],
-      [9, 12, 14, 15, 36, 8, 14, 11, 14, 13], P.totVi);
+      ["Ref.", "Fecha", "País", "Concepto", "Comentarios", "Pago", "Divisa", "Importe", "Tasa", `Equiv. ${base}`, "Ticket"],
+      (g, i) => [g.ref, fecha(g.fecha), g.pais, g.categoria, g.comentario || "", g.pagoTxt, g.divisa, g.importe, g.tasa, g.eq, ticketTxt(g)],
+      [9, 12, 14, 15, 36, 10, 8, 14, 11, 14, 13], P.totVi);
     return await wb.xlsx.writeBuffer();
   }
   return {pdf, excel, preparar};

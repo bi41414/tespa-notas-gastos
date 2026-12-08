@@ -18,6 +18,9 @@ await t('leer gastos propios', assertSucceeds(getDocs(collection(db('a'), 'usuar
 await t('otro usuario no lee', assertFails(getDocs(collection(db('b'), 'usuarios/a/gastos'))));
 await t('otro usuario no escribe', assertFails(setDoc(doc(db('b'), 'usuarios/a/gastos/g9'), g())));
 await t('sin sesión no lee', assertFails(getDoc(doc(anon, 'usuarios/a/gastos/g1'))));
+await t('gasto con tarjeta y total en euros', assertSucceeds(setDoc(doc(db('a'), 'usuarios/a/gastos/g7'), g({ fecha: '2026-10-01', divisa: 'USD', importe: 28.5, pago: 'Tarjeta de crédito', importeEur: 24.65 }))));
+await t('forma de pago inventada se rechaza', assertFails(setDoc(doc(db('a'), 'usuarios/a/gastos/g8'), g({ fecha: '2026-10-01', pago: 'Bizum' }))));
+await t('total en euros negativo se rechaza', assertFails(setDoc(doc(db('a'), 'usuarios/a/gastos/g8'), g({ fecha: '2026-10-01', importeEur: -3 }))));
 await t('importe cero se rechaza', assertFails(setDoc(doc(db('a'), 'usuarios/a/gastos/g3'), g({ importe: 0 }))));
 await t('tipo inventado se rechaza', assertFails(setDoc(doc(db('a'), 'usuarios/a/gastos/g3'), g({ tipo: 'Otro' }))));
 await t('campo extra se rechaza', assertFails(setDoc(doc(db('a'), 'usuarios/a/gastos/g3'), g({ hack: 1 }))));

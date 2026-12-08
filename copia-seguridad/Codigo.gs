@@ -38,23 +38,25 @@ function copiaDiaria() {
       cuenta[mes + pre] = (cuenta[mes + pre] || 0) + 1;
       const ref = pre + '-' + ('0' + cuenta[mes + pre]).slice(-2);
       const m = meses[mes] || {};
-      const tasa = g.divisa === 'EUR' ? 1 : ((m.tasas || {})[g.divisa] || '');
+      let tasa = g.divisa === 'EUR' ? 1 : ((m.tasas || {})[g.divisa] || '');
+      let eq = tasa === '' ? '' : Math.round(g.importe * tasa * 100) / 100;
+      if (g.divisa !== 'EUR' && g.importeEur) { eq = g.importeEur; tasa = Math.round(g.importeEur / g.importe * 1e6) / 1e6; }
       (porMes[mes] = porMes[mes] || []).push([
-        ref, "'" + g.fecha, perfil.nombre || uid, g.tipo, g.categoria, g.pais || '', g.comentario || '', g.divisa, g.importe,
-        tasa, tasa === '' ? '' : Math.round(g.importe * tasa * 100) / 100,
+        ref, "'" + g.fecha, perfil.nombre || uid, g.tipo, g.categoria, g.pais || '', g.comentario || '',
+        g.pago === 'Tarjeta de crédito' ? 'Tarjeta de crédito' : 'Contado', g.divisa, g.importe, tasa, eq,
         g.ticket ? 'Sí' : g.sinTicket ? 'Sin comprobante' : 'Pendiente', m.cerrado ? 'Cerrado ' + (m.fechaCierre || '') : 'Abierto',
       ]);
       if (g.ticket && guardarFoto_(uid, g, mes, ref)) fotos++;
     });
   });
-  const cab = ['Ref.', 'Fecha', 'Persona', 'Tipo', 'Categoría / concepto', 'País', 'Comentarios', 'Divisa', 'Importe', 'Tasa a EUR', 'Equiv. EUR', 'Ticket', 'Mes'];
+  const cab = ['Ref.', 'Fecha', 'Persona', 'Tipo', 'Categoría / concepto', 'País', 'Comentarios', 'Forma de pago', 'Divisa', 'Importe', 'Tasa a EUR', 'Equiv. EUR', 'Ticket', 'Mes'];
   Object.keys(porMes).sort().forEach(function (mes) {
     let h = ss.getSheetByName(mes) || ss.insertSheet(mes);
     h.clear();
     h.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold').setBackground('#4DC0E8').setFontColor('#FFFFFF');
     h.getRange(2, 1, porMes[mes].length, cab.length).setValues(porMes[mes]);
-    h.getRange(2, 9, porMes[mes].length, 1).setNumberFormat('#,##0.00');
-    h.getRange(2, 11, porMes[mes].length, 1).setNumberFormat('#,##0.00');
+    h.getRange(2, 10, porMes[mes].length, 1).setNumberFormat('#,##0.00');
+    h.getRange(2, 12, porMes[mes].length, 1).setNumberFormat('#,##0.00');
     h.setFrozenRows(1);
   });
   const leeme = ss.getSheetByName('Léeme');

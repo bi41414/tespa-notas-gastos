@@ -30,7 +30,7 @@ Todo se hace con tu cuenta de Google en https://console.firebase.google.com
 
 ## Cómo se usa
 
-- **Nuevo gasto:** Operativo (comida, combustible, compra material, otros) o Viaje (comida/cena, taxis, tiquetes, otros, con país). Fecha, importe, divisa y comentarios. Al guardar pide la foto del ticket; se puede añadir más tarde o marcar "no tiene ticket". Después: "+ Registrar otro gasto" o "Corregir este gasto".
+- **Nuevo gasto:** Operativo (comida, combustible, compra material, otros) o Viaje (comida/cena, taxis, tiquetes, otros, con país). Fecha, importe, divisa (EUR por defecto), forma de pago (contado o tarjeta de crédito) y comentarios. Si la divisa no es EUR, se pide también el total en euros, que es el que usa el informe. Al guardar pide la foto del ticket; se puede añadir más tarde o marcar "no tiene ticket". Después: "+ Registrar otro gasto" o "Corregir este gasto".
 - **Mis gastos:** los gastos de cada mes, con totales por divisa y filtro de pendientes de ticket.
 - **Informes:** tasas de cambio a euros, anticipo, descarga del PDF (con los tickets en anexo) y del Excel, y cierre del mes. Un mes cerrado no se puede modificar (también lo impiden las reglas de seguridad); se puede reabrir.
 - En el móvil, al descargar se abre el menú Compartir: puedes guardarlo en Archivos o enviarlo por correo directamente.
@@ -61,6 +61,6 @@ Una sola vez, desde el ordenador y con la misma cuenta de Google de Firebase:
 ## Cómo se guardan los datos
 
 - `usuarios/{uid}`: nombre y departamento para el informe.
-- `usuarios/{uid}/gastos/{id}`: `tipo`, `fecha`, `categoria`, `importe`, `divisa`, `pais`, `comentario`, `ticket` (id de la foto), `sinTicket`, `creado`.
+- `usuarios/{uid}/gastos/{id}`: `tipo`, `fecha`, `categoria`, `importe`, `divisa`, `pais`, `comentario`, `ticket` (id de la foto), `sinTicket`, `creado`, `pago` (`Contado` o `Tarjeta de crédito`), `importeEur` (total en euros cuando la divisa no es EUR).
 - `usuarios/{uid}/tickets/{id}`: foto del ticket (`img`, JPEG comprimido de menos de 1 MB).
 - `usuarios/{uid}/meses/{AAAA-MM}`: `tasas` a euros, `fuente`, `anticipo`, `cerrado`, `fechaCierre`.

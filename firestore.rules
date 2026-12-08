@@ -11,7 +11,9 @@ service cloud.firestore {
         && get(/databases/$(db)/documents/usuarios/$(uid)/meses/$(mes)).data.get('cerrado', false) == true;
     }
     function gastoValido(g) {
-      return g.keys().hasOnly(['tipo', 'fecha', 'categoria', 'importe', 'divisa', 'pais', 'comentario', 'ticket', 'sinTicket', 'creado'])
+      return g.keys().hasOnly(['tipo', 'fecha', 'categoria', 'importe', 'divisa', 'pais', 'comentario', 'ticket', 'sinTicket', 'creado', 'pago', 'importeEur'])
+        && g.get('pago', 'Contado') in ['Contado', 'Tarjeta de crédito']
+        && (g.get('importeEur', null) == null || ((g.importeEur is int || g.importeEur is float) && g.importeEur > 0))
         && g.tipo in ['Operativo', 'Viaje']
         && g.fecha is string && g.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && g.categoria is string && g.categoria.size() <= 40

@@ -123,7 +123,7 @@ const descargas = {
 
 
 const CATS = {Operativo:["Comida","Combustible","Compra material","Otros"], Viaje:["Comida/cena","Taxis","Tiquetes","Otros"]};
-const DIVISAS = ["COP","EUR","USD","MXN","PEN","CLP","ARS","BRL","GBP","CHF"];
+const DIVISAS = ["EUR","COP","USD","MXN","PEN","CLP","ARS","BRL","GBP","CHF"];
 const PAISES = ["Colombia","España","Panamá","México","Perú","Chile","Ecuador","Argentina","Brasil","Estados Unidos","Costa Rica","República Dominicana","Guatemala","Venezuela","Uruguay","Paraguay","Bolivia","Portugal","Francia","Alemania","Italia","Reino Unido"];
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const $ = s => document.querySelector(s);
@@ -133,6 +133,7 @@ const fmt = n => Number(n).toLocaleString("es-ES",{minimumFractionDigits:2,maxim
 const fFecha = s => { const [y,m,d] = s.split("-"); return `${d}/${m}/${y}`; };
 const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem("ng-"+k); localStorage.setItem("ng-"+k, v); } catch(e) { return null; } };
 
+let pago = "Contado";
 let db = null, assets = null, col = null, gastos = [], editId = null, fotoId = null, tipo = "Operativo", cat = null, filtro = "";
 let unsub = null, ultimo = null, hechoId = null, meses = {}, config = {}, nombreCuenta = "", downloads = null;
 const cerrado = mes => !!(meses[mes] && meses[mes].cerrado);
@@ -148,6 +149,17 @@ function setTipo(t, keepCat) {
   if (!keepCat) cat = null;
   $("#cat").innerHTML = CATS[t].map(c => `<button type="button" data-v="${esc(c)}" aria-pressed="${c===cat}">${esc(c)}</button>`).join("");
 }
+function setPago(v) { pago = v === "Tarjeta de crédito" ? v : "Contado"; for (const b of $("#pago").children) b.setAttribute("aria-pressed", b.dataset.v === pago); }
+function verEur() { $("#eur-box").classList.toggle("oculto", $("#divisa").value === "EUR"); }
+$("#pago").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setPago(b.dataset.v); });
+$("#divisa").addEventListener("change", verEur);
+// Equivalente en euros: el que escribió el usuario; en gastos antiguos, la tasa del mes.
+function eurDe(g) {
+  if (g.divisa === "EUR") return g.importe;
+  if (g.importeEur > 0) return g.importeEur;
+  const t = ((meses[g.fecha.slice(0, 7)] || {}).tasas || {})[g.divisa];
+  return t > 0 ? Math.round(g.importe * t * 100) / 100 : null;
+}
 function limpiar() {
   editId = null;
   $("#f-titulo").textContent = "Registrar gasto";
@@ -157,7 +169,10 @@ function limpiar() {
   $("#importe").value = "";
   $("#coment").value = "";
   $("#pais").value = pref("pais") || "";
-  $("#divisa").value = pref("divisa") || "COP";
+  $("#divisa").value = "EUR";
+  $("#importe-eur").value = "";
+  setPago(pref("pago") || "Contado");
+  verEur();
   setTipo(pref("tipo") || "Operativo");
   $("#f-msg").innerHTML = "";
 }
@@ -195,16 +210,18 @@ $("#form").addEventListener("submit", async e => {
   if (!cat) return msg("#f-msg","err", tipo === "Viaje" ? "Elige el concepto del gasto." : "Elige la categoría del gasto.");
   if (!(importe > 0)) return msg("#f-msg","err","Escribe un importe mayor que cero.");
   if (tipo === "Viaje" && !pais) return msg("#f-msg","err","Indica el país del gasto de viaje.");
+  const importeEur = divisa === "EUR" ? null : leerImporte($("#importe-eur").value);
+  if (divisa !== "EUR" && !(importeEur > 0)) return msg("#f-msg","err","Escribe el total en euros del gasto.");
   if (!col) return msg("#f-msg","err","No hay conexión con el almacenamiento. Prueba a recargar la página.");
   if (cerrado(fecha.slice(0, 7))) return msg("#f-msg","err","Ese mes ya está cerrado. Reábrelo en Informes si necesitas cambiarlo.");
-  const g = {tipo, fecha, categoria: cat, importe: Math.round(importe*100)/100, divisa, pais: tipo === "Viaje" ? pais : "", comentario: $("#coment").value.trim()};
+  const g = {tipo, fecha, categoria: cat, importe: Math.round(importe*100)/100, divisa, pais: tipo === "Viaje" ? pais : "", comentario: $("#coment").value.trim(), pago, importeEur: importeEur ? Math.round(importeEur*100)/100 : null};
   $("#guardar").disabled = true;
   try {
     let id = editId, previo = gastos.find(x => x.id === editId);
     if (previo) { g.ticket = previo.ticket || null; g.sinTicket = !!previo.sinTicket; g.creado = previo.creado; } else { g.ticket = null; g.sinTicket = false; g.creado = Date.now(); }
     if (!id) id = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     await col.doc(id).set(g);
-    pref("tipo", tipo); pref("divisa", divisa); if (pais) pref("pais", pais);
+    pref("tipo", tipo); pref("pago", pago); if (pais) pref("pais", pais);
     const era = editId; limpiar();
     if (era && (g.ticket || g.sinTicket)) { ultimo = {id, ...g}; fotoId = id; cerrarFoto("Gasto corregido."); return; }
     ultimo = {id, ...g};
@@ -233,10 +250,10 @@ function cerrarFoto(texto) {
   $("#h-txt").textContent = texto;
   $("#h-tit").textContent = `${g.categoria} · ${g.tipo}`;
   $("#h-sub").textContent = fFecha(g.fecha) + (g.pais ? " · " + g.pais : "") + (g.comentario ? " · " + g.comentario : "");
-  $("#h-imp").textContent = `${fmt(g.importe)} ${g.divisa}`;
+  $("#h-imp").textContent = `${fmt(g.importe)} ${g.divisa}` + (g.divisa !== "EUR" && g.importeEur ? ` (${fmt(g.importeEur)} EUR)` : "");
   vista("hecho");
 }
-$("#h-otro").onclick = () => { limpiar(); if (ultimo) $("#fecha").value = ultimo.fecha; vista("nuevo"); $("#importe").focus(); };
+$("#h-otro").onclick = () => { limpiar(); if (ultimo) { $("#fecha").value = ultimo.fecha; $("#divisa").value = ultimo.divisa; setPago(ultimo.pago); verEur(); } vista("nuevo"); $("#importe").focus(); };
 $("#h-lista").onclick = () => vista("lista");
 $("#h-corregir").onclick = () => { const g = gastos.find(x => x.id === hechoId) || ultimo; if (g) editar(g); };
 $("#pf-luego").onclick = () => cerrarFoto("Gasto guardado. Puedes añadir el ticket más tarde desde Mis gastos.");
@@ -288,10 +305,11 @@ function render() {
   const pend = g => !g.ticket && !g.sinTicket;
   const sin = delMes.filter(pend).length;
   $("#resumen").textContent = `${MESES[m-1]} de ${y}${cerrado(mes) ? " (cerrado)" : ""} · ${delMes.length} ${delMes.length === 1 ? "gasto" : "gastos"} · ${sin} pendientes de ticket`;
-  const porDiv = {};
-  for (const g of delMes) porDiv[g.divisa] = (porDiv[g.divisa] || 0) + g.importe;
-  const ks = Object.keys(porDiv).sort();
-  $("#totales").innerHTML = ks.length ? ks.map(d => `<div class="tot"><div class="k">Total en ${esc(d)}</div><div class="v">${fmt(porDiv[d])}</div></div>`).join("") : "";
+  let tEur = 0, tCont = 0, tTarj = 0, sinEur = 0;
+  for (const g of delMes) { const e = eurDe(g); if (e == null) { sinEur++; continue; } tEur += e; if (g.pago === "Tarjeta de crédito") tTarj += e; else tCont += e; }
+  $("#totales").innerHTML = delMes.length ? `<div class="tot"><div class="k">Total gastos (EUR)</div><div class="v">${fmt(tEur)}</div></div>
+    <div class="tot"><div class="k">Contado (EUR)</div><div class="v">${fmt(tCont)}</div></div>
+    <div class="tot"><div class="k">Tarjeta de crédito (EUR)</div><div class="v">${fmt(tTarj)}</div></div>` + (sinEur ? `<div class="aviso info" style="grid-column:1/-1;margin:0">${sinEur} ${sinEur === 1 ? "gasto no tiene" : "gastos no tienen"} total en euros: corrígelos o pon la tasa en Informes.</div>` : "") : "";
   const vis = delMes.filter(g => !filtro || (filtro === "sin" ? pend(g) : g.tipo === filtro));
   if (!db) { $("#lista").innerHTML = `<div class="vacio">Cargando tus gastos…</div>`; return; }
   if (!vis.length) { $("#lista").innerHTML = `<div class="vacio">${delMes.length ? "Ningún gasto coincide con el filtro." : "No hay gastos registrados en este mes."}</div>`; return; }
@@ -302,7 +320,9 @@ function render() {
           <div class="sub">${esc(fFecha(g.fecha))}${g.pais ? " · " + esc(g.pais) : ""}</div>
           ${g.comentario ? `<div class="sub" style="color:var(--ink);margin-top:4px">${esc(g.comentario)}</div>` : ""}</div>
         <div><div class="imp">${fmt(g.importe)} ${esc(g.divisa)}</div>
+          ${g.divisa !== "EUR" && eurDe(g) != null ? `<div class="sub" style="text-align:right">${fmt(eurDe(g))} EUR</div>` : ""}
           <div style="text-align:right;margin-top:4px"><span class="pill p-tipo">${esc(g.tipo)}</span>
+          <span class="pill p-tipo">${g.pago === "Tarjeta de crédito" ? "Tarjeta" : "Contado"}</span>
           <span class="pill ${g.ticket ? "p-ok" : g.sinTicket ? "p-tipo" : "p-no"}">${g.ticket ? "Con ticket" : g.sinTicket ? "Sin comprobante" : "Pendiente"}</span></div></div>
       </div>
       ${g.ticket ? `<div class="ticket"><img alt="Ticket" data-tk="${esc(g.ticket)}" data-act="ver"><span class="sub">Comprobante asignado</span></div>` : ""}
@@ -326,7 +346,7 @@ $("#lista").addEventListener("click", e => {
 function editar(g) {
     vista("nuevo"); $("#paso-foto").classList.add("oculto"); $("#form").classList.remove("oculto");
     editId = g.id; cat = g.categoria; setTipo(g.tipo, true);
-    $("#fecha").value = g.fecha; $("#importe").value = String(g.importe).replace(".", ","); $("#divisa").value = g.divisa; $("#pais").value = g.pais || ""; $("#coment").value = g.comentario || "";
+    $("#fecha").value = g.fecha; $("#importe").value = String(g.importe).replace(".", ","); $("#divisa").value = g.divisa; verEur(); $("#importe-eur").value = g.importeEur ? String(g.importeEur).replace(".", ",") : ""; setPago(g.pago); $("#pais").value = g.pais || ""; $("#coment").value = g.comentario || "";
     $("#f-titulo").textContent = "Corregir gasto"; $("#guardar").textContent = "Guardar cambios"; $("#cancelar").classList.remove("oculto");
     $("#f-msg").innerHTML = ""; window.scrollTo(0, 0);
 }
@@ -363,11 +383,11 @@ function renderInf() {
   const est = $("#i-estado");
   est.className = "pill " + (dm.cerrado ? "p-ok" : "p-no");
   est.textContent = dm.cerrado ? `Cerrado el ${fFecha(dm.fechaCierre)}` : "Abierto";
-  const divs = [...new Set(delMes.map(g => g.divisa))].filter(d => d !== BASE).sort();
+  const divs = [...new Set(delMes.filter(g => g.divisa !== BASE && !(g.importeEur > 0)).map(g => g.divisa))].sort();
   // Tasas
   const actuales = {};
   for (const i of document.querySelectorAll("#i-tasas input")) actuales[i.dataset.d] = i.value;
-  $("#i-tasas").innerHTML = divs.length ? `<label class="l">Tasas de cambio a euros</label>` + divs.map(d => `
+  $("#i-tasas").innerHTML = divs.length ? `<label class="l">Tasas de cambio a euros (solo para gastos sin total en euros)</label>` + divs.map(d => `
     <div class="fila t3" style="align-items:center;margin-top:6px"><div style="font-size:15px">1 ${esc(d)} =</div>
     <div><input data-d="${esc(d)}" inputmode="decimal" placeholder="0,000000" aria-label="Tasa ${esc(d)} a EUR"></div></div>`).join("") : "";
   pintando = true;
@@ -383,7 +403,7 @@ function renderInf() {
   // Totales en EUR
   const faltan = divs.filter(d => !(dm.tasas[d] > 0));
   let tot = 0;
-  for (const g of delMes) tot += g.divisa === BASE ? g.importe : g.importe * (dm.tasas[g.divisa] || 0);
+  for (const g of delMes) tot += g.divisa === BASE ? g.importe : g.importeEur > 0 ? g.importeEur : g.importe * (dm.tasas[g.divisa] || 0);
   $("#i-tot").innerHTML = delMes.length ? `<div class="tot"><div class="k">Total gastos (EUR)</div><div class="v">${faltan.length ? "—" : fmt(tot)}</div></div>
     <div class="tot"><div class="k">Total a reembolsar (EUR)</div><div class="v" style="color:var(--azul-d)">${faltan.length ? "—" : fmt(tot - dm.anticipo)}</div></div>` : "";
   const av = [];

@@ -61,6 +61,16 @@
       <div><label class="l" for="importe">Importe</label><input id="importe" inputmode="decimal" placeholder="0,00" autocomplete="off"></div>
       <div><label class="l" for="divisa">Divisa</label><select id="divisa"></select></div>
     </div>
+    <div id="eur-box" class="oculto">
+      <label class="l" for="importe-eur">Total en euros (EUR)</label>
+      <input id="importe-eur" inputmode="decimal" placeholder="0,00" autocomplete="off">
+      <div class="sub" style="margin-top:4px">Lo que te cargó la tarjeta o, si pagaste al contado, el cambio del día.</div>
+    </div>
+    <label class="l">Forma de pago</label>
+    <div class="seg" id="pago">
+      <button type="button" data-v="Contado" aria-pressed="true">Contado</button>
+      <button type="button" data-v="Tarjeta de crédito" aria-pressed="false">Tarjeta de crédito</button>
+    </div>
     <label class="l" for="coment">Comentarios (opcional)</label>
     <textarea id="coment" rows="3" maxlength="500" placeholder="Ej. comida con cliente, motivo del viaje…"></textarea>
     <div id="f-msg"></div>
