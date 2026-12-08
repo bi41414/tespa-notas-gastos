@@ -51,7 +51,7 @@ Una sola vez, desde el ordenador y con la misma cuenta de Google de Firebase:
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | La app |
 | `informes.js` | Generación del informe en PDF y Excel |
-| `firebase-config.js` | Datos de tu proyecto de Firebase (pendiente) |
+| `firebase-config.js` | Datos de tu proyecto de Firebase (ya configurado) |
 | `firestore.rules` | Reglas de seguridad: cada uno solo ve lo suyo; un mes cerrado no se toca |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Instalación en el móvil con el icono TESPA Gastos |
 | `vendor/` | jsPDF, jsPDF-AutoTable y ExcelJS (licencia MIT) |
