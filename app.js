@@ -153,6 +153,55 @@ function setPago(v) { pago = v === "Tarjeta de crédito" ? v : "Contado"; for (c
 function verEur() { $("#eur-box").classList.toggle("oculto", $("#divisa").value === "EUR"); }
 $("#pago").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setPago(b.dataset.v); });
 $("#divisa").addEventListener("change", verEur);
+// Cambio del día: 1 EUR = X unidades de la divisa, en la fecha del gasto (o el último día publicado antes).
+const CAMBIO_INFO = "Se calcula solo con el cambio del día del gasto. Puedes corregirlo si tu tarjeta cobró otro importe.";
+async function cambioDia(fecha, div) {
+  const cod = div.toLowerCase(), clave = "cambio:" + fecha + ":" + cod;
+  try { const c = JSON.parse(localStorage.getItem(clave) || "null"); if (c) return c; } catch (e) {}
+  const pedir = async u => { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); };
+  let d = new Date(fecha + "T12:00:00Z");
+  const hoyD = new Date(hoy() + "T12:00:00Z");
+  if (d > hoyD) d = hoyD;
+  for (let i = 0; i < 6; i++, d.setUTCDate(d.getUTCDate() - 1)) {
+    const f = d.toISOString().slice(0, 10);
+    for (const u of [`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${f}/v1/currencies/eur.min.json`,
+                     `https://${f}.currency-api.pages.dev/v1/currencies/eur.min.json`]) {
+      try {
+        const j = await pedir(u), t = j.eur && j.eur[cod];
+        if (t > 0) { const c = {tasa: t, fecha: j.date || f}; try { localStorage.setItem(clave, JSON.stringify(c)); } catch (e) {} return c; }
+      } catch (e) {}
+    }
+  }
+  // Respaldo: Banco Central Europeo (no tiene todas las monedas, por ejemplo COP).
+  const j = await pedir(`https://api.frankfurter.dev/v1/${fecha > hoy() ? "latest" : fecha}?base=EUR&symbols=${div}`);
+  const t = j.rates && j.rates[div];
+  if (!(t > 0)) throw new Error("sin cambio");
+  return {tasa: t, fecha: j.date || fecha};
+}
+let eurManual = false, eurSeq = 0;
+async function autoEur() {
+  const div = $("#divisa").value, fecha = $("#fecha").value, imp = leerImporte($("#importe").value);
+  if (div === "EUR" || eurManual) return;
+  if (!fecha || !(imp > 0)) { $("#importe-eur").value = ""; $("#eur-info").textContent = CAMBIO_INFO; return; }
+  const n = ++eurSeq;
+  $("#eur-info").textContent = "Buscando el cambio del día…";
+  try {
+    const c = await cambioDia(fecha, div);
+    if (n !== eurSeq || eurManual) return;
+    $("#importe-eur").value = fmt(Math.round(imp / c.tasa * 100) / 100);
+    const [a, m, d] = c.fecha.split("-");
+    $("#eur-info").textContent = `Calculado con el cambio del ${d}/${m}/${a}: 1 EUR = ${Number(c.tasa).toLocaleString("es-ES", {maximumFractionDigits: c.tasa < 10 ? 4 : 2})} ${div}. Puedes corregirlo si tu tarjeta cobró otro importe.`;
+  } catch (e) {
+    if (n !== eurSeq) return;
+    $("#eur-info").textContent = "No se pudo obtener el cambio (¿sin conexión?). Escribe el total en euros a mano.";
+  }
+}
+let eurTimer;
+const recalcEur = () => { eurManual = false; clearTimeout(eurTimer); eurTimer = setTimeout(autoEur, 400); };
+$("#importe").addEventListener("input", recalcEur);
+$("#fecha").addEventListener("change", recalcEur);
+$("#divisa").addEventListener("change", recalcEur);
+$("#importe-eur").addEventListener("input", () => { eurManual = $("#importe-eur").value.trim() !== ""; if (eurManual) { eurSeq++; $("#eur-info").textContent = "Importe en euros escrito a mano."; } });
 // Equivalente en euros: el que escribió el usuario; en gastos antiguos, la tasa del mes.
 function eurDe(g) {
   if (g.divisa === "EUR") return g.importe;
@@ -171,6 +220,7 @@ function limpiar() {
   $("#pais").value = pref("pais") || "";
   $("#divisa").value = "EUR";
   $("#importe-eur").value = "";
+  eurManual = false; eurSeq++; $("#eur-info").textContent = CAMBIO_INFO;
   setPago(pref("pago") || "Contado");
   verEur();
   setTipo(pref("tipo") || "Operativo");
@@ -210,6 +260,7 @@ $("#form").addEventListener("submit", async e => {
   if (!cat) return msg("#f-msg","err", tipo === "Viaje" ? "Elige el concepto del gasto." : "Elige la categoría del gasto.");
   if (!(importe > 0)) return msg("#f-msg","err","Escribe un importe mayor que cero.");
   if (tipo === "Viaje" && !pais) return msg("#f-msg","err","Indica el país del gasto de viaje.");
+  if (divisa !== "EUR" && !(leerImporte($("#importe-eur").value) > 0)) { clearTimeout(eurTimer); await autoEur(); }
   const importeEur = divisa === "EUR" ? null : leerImporte($("#importe-eur").value);
   if (divisa !== "EUR" && !(importeEur > 0)) return msg("#f-msg","err","Escribe el total en euros del gasto.");
   if (!col) return msg("#f-msg","err","No hay conexión con el almacenamiento. Prueba a recargar la página.");
@@ -346,7 +397,7 @@ $("#lista").addEventListener("click", e => {
 function editar(g) {
     vista("nuevo"); $("#paso-foto").classList.add("oculto"); $("#form").classList.remove("oculto");
     editId = g.id; cat = g.categoria; setTipo(g.tipo, true);
-    $("#fecha").value = g.fecha; $("#importe").value = String(g.importe).replace(".", ","); $("#divisa").value = g.divisa; verEur(); $("#importe-eur").value = g.importeEur ? String(g.importeEur).replace(".", ",") : ""; setPago(g.pago); $("#pais").value = g.pais || ""; $("#coment").value = g.comentario || "";
+    $("#fecha").value = g.fecha; $("#importe").value = String(g.importe).replace(".", ","); $("#divisa").value = g.divisa; verEur(); $("#importe-eur").value = g.importeEur ? String(g.importeEur).replace(".", ",") : ""; eurManual = !!g.importeEur; eurSeq++; $("#eur-info").textContent = g.importeEur ? "Total en euros guardado. Si cambias importe, fecha o divisa se vuelve a calcular." : CAMBIO_INFO; setPago(g.pago); $("#pais").value = g.pais || ""; $("#coment").value = g.comentario || "";
     $("#f-titulo").textContent = "Corregir gasto"; $("#guardar").textContent = "Guardar cambios"; $("#cancelar").classList.remove("oculto");
     $("#f-msg").innerHTML = ""; window.scrollTo(0, 0);
 }

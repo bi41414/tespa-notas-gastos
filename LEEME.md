@@ -30,7 +30,7 @@ Todo se hace con tu cuenta de Google en https://console.firebase.google.com
 
 ## Cómo se usa
 
-- **Nuevo gasto:** Operativo (comida, combustible, compra material, otros) o Viaje (comida/cena, taxis, tiquetes, otros, con país). Fecha, importe, divisa (EUR por defecto), forma de pago (contado o tarjeta de crédito) y comentarios. Si la divisa no es EUR, se pide también el total en euros, que es el que usa el informe. Al guardar pide la foto del ticket; se puede añadir más tarde o marcar "no tiene ticket". Después: "+ Registrar otro gasto" o "Corregir este gasto".
+- **Nuevo gasto:** Operativo (comida, combustible, compra material, otros) o Viaje (comida/cena, taxis, tiquetes, otros, con país). Fecha, importe, divisa (EUR por defecto), forma de pago (contado o tarjeta de crédito) y comentarios. Si la divisa no es EUR, la app calcula el total en euros con el cambio del día del gasto (tipos diarios gratuitos de fawazahmed0/exchange-api; respaldo: Banco Central Europeo vía Frankfurter). Se puede corregir a mano, por ejemplo con lo que cobró la tarjeta. Ese total es el que usa el informe. Al guardar pide la foto del ticket; se puede añadir más tarde o marcar "no tiene ticket". Después: "+ Registrar otro gasto" o "Corregir este gasto".
 - **Mis gastos:** los gastos de cada mes, con totales por divisa y filtro de pendientes de ticket.
 - **Informes:** tasas de cambio a euros, anticipo, descarga del PDF (con los tickets en anexo) y del Excel, y cierre del mes. Un mes cerrado no se puede modificar (también lo impiden las reglas de seguridad); se puede reabrir.
 - En el móvil, al descargar se abre el menú Compartir: puedes guardarlo en Archivos o enviarlo por correo directamente.
