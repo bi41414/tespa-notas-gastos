@@ -207,7 +207,27 @@ function eurDe(g) {
   if (g.divisa === "EUR") return g.importe;
   if (g.importeEur > 0) return g.importeEur;
   const t = ((meses[g.fecha.slice(0, 7)] || {}).tasas || {})[g.divisa];
-  return t > 0 ? Math.round(g.importe * t * 100) / 100 : null;
+  if (t > 0) return Math.round(g.importe * t * 100) / 100;
+  return eurAuto[g.id] > 0 ? eurAuto[g.id] : null;
+}
+const eurAuto = {}, eurPidiendo = new Set();
+function completarEur(lista) {
+  for (const g of lista) {
+    if (g.divisa === "EUR" || g.importeEur > 0 || eurPidiendo.has(g.id)) continue;
+    eurPidiendo.add(g.id);
+    cambioDia(g.fecha, g.divisa).then(c => {
+      const e = Math.round(g.importe / c.tasa * 100) / 100;
+      eurAuto[g.id] = e;
+      if (col && !cerrado(g.fecha.slice(0, 7))) { try { Promise.resolve(col.doc(g.id).update({importeEur: e})).catch(() => {}); } catch (x) {} }
+      render();
+    }).catch(() => {});
+  }
+}
+function motivo(err) {
+  const c = (err && (err.code || err.message)) || "";
+  if (String(c).includes("permission-denied")) return "Firebase lo ha rechazado por permisos: publica las reglas nuevas en Firestore > Reglas.";
+  if (String(c).includes("unavailable")) return "Sin conexión con Firebase. Inténtalo cuando tengas cobertura.";
+  return "Inténtalo de nuevo.";
 }
 function limpiar() {
   editId = null;
@@ -277,7 +297,7 @@ $("#form").addEventListener("submit", async e => {
     if (era && (g.ticket || g.sinTicket)) { ultimo = {id, ...g}; fotoId = id; cerrarFoto("Gasto corregido."); return; }
     ultimo = {id, ...g};
     abrirFoto(ultimo);
-  } catch (err) { msg("#f-msg","err","No se pudo guardar el gasto. Inténtalo de nuevo."); }
+  } catch (err) { console.error(err); msg("#f-msg","err","No se pudo guardar el gasto. " + motivo(err)); }
   finally { $("#guardar").disabled = false; }
 });
 $("#cancelar").onclick = () => { limpiar(); vista("lista"); };
@@ -360,7 +380,8 @@ function render() {
   for (const g of delMes) { const e = eurDe(g); if (e == null) { sinEur++; continue; } tEur += e; if (g.pago === "Tarjeta de crédito") tTarj += e; else tCont += e; }
   $("#totales").innerHTML = delMes.length ? `<div class="tot"><div class="k">Total gastos (EUR)</div><div class="v">${fmt(tEur)}</div></div>
     <div class="tot"><div class="k">Contado (EUR)</div><div class="v">${fmt(tCont)}</div></div>
-    <div class="tot"><div class="k">Tarjeta de crédito (EUR)</div><div class="v">${fmt(tTarj)}</div></div>` + (sinEur ? `<div class="aviso info" style="grid-column:1/-1;margin:0">${sinEur} ${sinEur === 1 ? "gasto no tiene" : "gastos no tienen"} total en euros: corrígelos o pon la tasa en Informes.</div>` : "") : "";
+    <div class="tot"><div class="k">Tarjeta de crédito (EUR)</div><div class="v">${fmt(tTarj)}</div></div>` + (sinEur ? `<div class="aviso info" style="grid-column:1/-1;margin:0">${sinEur} ${sinEur === 1 ? "gasto no tiene" : "gastos no tienen"} total en euros todavía. Se calcula con el cambio del día en cuanto haya conexión; si no, corrígelos a mano.</div>` : "") : "";
+  if (sinEur) completarEur(delMes);
   const vis = delMes.filter(g => !filtro || (filtro === "sin" ? pend(g) : g.tipo === filtro));
   if (!db) { $("#lista").innerHTML = `<div class="vacio">Cargando tus gastos…</div>`; return; }
   if (!vis.length) { $("#lista").innerHTML = `<div class="vacio">${delMes.length ? "Ningún gasto coincide con el filtro." : "No hay gastos registrados en este mes."}</div>`; return; }
@@ -406,7 +427,7 @@ function borrar(g) {
     $("#dlg").returnValue = ""; $("#dlg").showModal();
     $("#dlg-si").onclick = async () => {
       $("#dlg").close();
-      try { await col.doc(g.id).delete(); if (g.ticket && assets) assets.delete(g.ticket).catch(() => {}); } catch (err) { alertar("No se pudo eliminar el gasto."); }
+      try { await col.doc(g.id).delete(); if (g.ticket && assets) assets.delete(g.ticket).catch(() => {}); } catch (err) { console.error(err); alert("No se pudo eliminar el gasto. " + (cerrado(g.fecha.slice(0, 7)) ? "El mes está cerrado: reábrelo en Informes." : motivo(err))); }
     };
 }
 $("#dlg-no").onclick = () => $("#dlg").close();
