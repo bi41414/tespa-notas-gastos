@@ -46,6 +46,7 @@ textarea{resize:vertical;min-height:80px}input:focus,select:focus,textarea:focus
 .mesnav input{text-align:center;max-width:220px;justify-self:center}
 .resumen{font-size:13px;color:var(--mut);margin:4px 0 14px}
 .totales{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+#totales{grid-template-columns:1fr 1fr}#totales .tot:first-child{grid-column:1/-1}
 .tot{border:1px solid var(--linea);border-left:4px solid var(--azul);border-radius:8px;padding:10px 12px}
 .tot .k{font-size:12px;color:var(--mut)}.tot .v{font-weight:700;font-size:clamp(18px,4vw,22px);white-space:nowrap}
 .vacio{text-align:center;color:var(--mut);padding:36px 10px;border:1px dashed var(--linea);border-radius:8px}
