@@ -107,7 +107,7 @@ const INF = (() => {
               divs.map(d => [d, fmt(P.porDiv[d]), d === base ? "—" : fmt(P.porDiv[d] ? P.porDivEq[d] / P.porDiv[d] : 0, 6), fmt(P.porDivEq[d])]),
               null, {y, num: [1, 2, 3]});
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...GRIS);
-    doc.text(`Los gastos en otras monedas se valoran por el total en euros indicado en cada gasto${inf.fuente ? " (" + inf.fuente + ")" : ""}.`, L, y + 4, {maxWidth: W});
+    doc.text("Los gastos en otras monedas se valoran por su total en euros, calculado con el cambio del día de cada gasto. El cambio medio es el resultado de esos importes.", L, y + 4, {maxWidth: W});
 
     // Detalle
     doc.addPage(); cab();

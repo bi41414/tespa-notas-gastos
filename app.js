@@ -219,7 +219,7 @@ function completarEur(lista) {
       const e = Math.round(g.importe / c.tasa * 100) / 100;
       eurAuto[g.id] = e;
       if (col && !cerrado(g.fecha.slice(0, 7))) { try { Promise.resolve(col.doc(g.id).update({importeEur: e})).catch(() => {}); } catch (x) {} }
-      render();
+      render(); try { renderInf(); } catch (x) {}
     }).catch(() => {});
   }
 }
@@ -455,13 +455,20 @@ function renderInf() {
   const est = $("#i-estado");
   est.className = "pill " + (dm.cerrado ? "p-ok" : "p-no");
   est.textContent = dm.cerrado ? `Cerrado el ${fFecha(dm.fechaCierre)}` : "Abierto";
-  const divs = [...new Set(delMes.filter(g => g.divisa !== BASE && !(g.importeEur > 0)).map(g => g.divisa))].sort();
-  // Tasas
+  completarEur(delMes);
+  const divsTodas = [...new Set(delMes.filter(g => g.divisa !== BASE).map(g => g.divisa))].sort();
+  const divs = [...new Set(delMes.filter(g => g.divisa !== BASE && eurDe(g) == null).map(g => g.divisa))].sort();
+  // Cambio medio aplicado (1 divisa = X EUR) y, solo si falta, tasa manual
   const actuales = {};
   for (const i of document.querySelectorAll("#i-tasas input")) actuales[i.dataset.d] = i.value;
-  $("#i-tasas").innerHTML = divs.length ? `<label class="l">Tasas de cambio a euros (solo para gastos sin total en euros)</label>` + divs.map(d => `
+  const medio = d => { let si = 0, se = 0; for (const g of delMes) if (g.divisa === d) { const e = eurDe(g); if (e != null) { si += g.importe; se += e; } } return si ? se / si : null; };
+  const nDiv = d => delMes.filter(g => g.divisa === d).length;
+  $("#i-tasas").innerHTML = (divsTodas.length ? `<label class="l">Cambio medio aplicado</label>` + divsTodas.map(d => { const t = medio(d), n = nDiv(d); return `
+    <div style="font-size:15px;margin-top:6px">1 ${esc(d)} = <b>${t == null ? "calculando…" : t.toLocaleString("es-ES", {minimumFractionDigits: 6, maximumFractionDigits: 6}) + " EUR"}</b>
+    <span style="font-size:13px;color:var(--mut)">· media de ${n} ${n === 1 ? "gasto" : "gastos"}</span></div>`; }).join("") : "")
+    + (divs.length ? `<label class="l">Cambio a euros para los gastos que aún no lo tienen</label>` + divs.map(d => `
     <div class="fila t3" style="align-items:center;margin-top:6px"><div style="font-size:15px">1 ${esc(d)} =</div>
-    <div><input data-d="${esc(d)}" inputmode="decimal" placeholder="0,000000" aria-label="Tasa ${esc(d)} a EUR"></div></div>`).join("") : "";
+    <div><input data-d="${esc(d)}" inputmode="decimal" placeholder="0,000000" aria-label="Tasa ${esc(d)} a EUR"></div></div>`).join("") : "");
   pintando = true;
   for (const i of document.querySelectorAll("#i-tasas input")) {
     const v = dm.tasas[i.dataset.d];
@@ -469,13 +476,12 @@ function renderInf() {
     i.disabled = dm.cerrado;
   }
   if (document.activeElement !== $("#i-ant")) $("#i-ant").value = dm.anticipo ? fmt(dm.anticipo) : "";
-  if (document.activeElement !== $("#i-fuente")) $("#i-fuente").value = dm.fuente;
-  for (const id of ["#i-ant", "#i-fuente", "#i-nombre", "#i-dep"]) $(id).disabled = dm.cerrado;
+  for (const id of ["#i-ant", "#i-nombre", "#i-dep"]) $(id).disabled = dm.cerrado;
   pintando = false;
   // Totales en EUR
   const faltan = divs.filter(d => !(dm.tasas[d] > 0));
   let tot = 0;
-  for (const g of delMes) tot += g.divisa === BASE ? g.importe : g.importeEur > 0 ? g.importeEur : g.importe * (dm.tasas[g.divisa] || 0);
+  for (const g of delMes) tot += eurDe(g) || 0;
   $("#i-tot").innerHTML = delMes.length ? `<div class="tot"><div class="k">Total gastos (EUR)</div><div class="v">${faltan.length ? "—" : fmt(tot)}</div></div>
     <div class="tot"><div class="k">Total a reembolsar (EUR)</div><div class="v" style="color:var(--azul-d)">${faltan.length ? "—" : fmt(tot - dm.anticipo)}</div></div>` : "";
   const av = [];
@@ -502,7 +508,6 @@ $("#i-tasas").addEventListener("change", e => {
   guardarMes({tasas: t}).then(renderInf);
 });
 $("#i-ant").addEventListener("change", () => { const v = leerImporte($("#i-ant").value || "0"); guardarMes({anticipo: v > 0 ? Math.round(v*100)/100 : 0}).then(renderInf); });
-$("#i-fuente").addEventListener("change", () => guardarMes({fuente: $("#i-fuente").value.trim()}));
 const guardarConfig = () => col && col.doc("_config").set({nombre: $("#i-nombre").value.trim(), departamento: $("#i-dep").value.trim()}).catch(() => {});
 $("#i-nombre").addEventListener("change", guardarConfig); $("#i-dep").addEventListener("change", guardarConfig);
 
@@ -529,7 +534,7 @@ async function imagenTicket(id) {
 }
 async function datosInforme(conImagenes) {
   const mes = imes(), [y, m] = mes.split("-").map(Number), dm = datosMes(mes);
-  const gs = gastos.filter(g => g.fecha.startsWith(mes)).map(g => ({...g}));
+  const gs = gastos.filter(g => g.fecha.startsWith(mes)).map(g => { const c = {...g}; if (c.divisa !== BASE && !(c.importeEur > 0) && eurAuto[c.id] > 0 && !(dm.tasas[c.divisa] > 0)) c.importeEur = eurAuto[c.id]; return c; });
   if (conImagenes) {
     let n = 0; fallos = 0; const conT = gs.filter(g => g.ticket);
     for (const g of conT) {
@@ -540,7 +545,7 @@ async function datosInforme(conImagenes) {
   const lg = document.querySelector("header img");
   return {empleado: $("#i-nombre").value.trim() || nombreCuenta || "Empleado", empresa: "Tespa", departamento: $("#i-dep").value.trim(),
           numero: `NG-${mes}`, mes: m, anio: y, cierre: dm.cerrado ? dm.fechaCierre : "", generado: hoy(), base: BASE,
-          tasas: dm.tasas, fuente: dm.fuente, anticipo: dm.anticipo, gastos: gs, logo: await logoPDF(), logoW: 600, logoH: 351};
+          tasas: dm.tasas, fuente: "", anticipo: dm.anticipo, gastos: gs, logo: await logoPDF(), logoW: 600, logoH: 351};
 }
 async function descargar(tipo) {
   const btn = tipo === "pdf" ? $("#i-pdf") : $("#i-xls"), txt = btn.textContent;
