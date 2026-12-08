@@ -3,20 +3,19 @@
    PICTURE: el propio formulario y la lista de fichas del mes, con totales arriba.
    COLOUR and TYPE: blanco, tinta casi negra, azul celeste del logo; Inter.
    LAYOUT: una columna de 760px, cabecera con logo, pestañas subrayadas, tarjetas con borde azul. */
-:root{color-scheme:light dark;
+:root{color-scheme:light;
 --bg:light-dark(#ffffff,#0f1417);--ink:light-dark(#1d1d1b,#eef2f4);--mut:light-dark(#6b7280,#9aa4ad);
 --azul:#4dc0e8;--azul-d:light-dark(#1f8fbf,#6fd0f0);--azul-bg:light-dark(#eaf7fc,#13303c);
 --campo:light-dark(#f3f4f6,#1b2328);--linea:light-dark(#e5e7eb,#2a343b);--card:light-dark(#ffffff,#151c20);
 --rojo:light-dark(#d93a3a,#ff7b7b);--rojo-bg:light-dark(#fde8e8,#3a1d1d);
 --verde:light-dark(#1d8a4e,#6fd69c);--verde-bg:light-dark(#e3f6ea,#173323);
 --ambar:light-dark(#a86400,#f0b85a);--ambar-bg:light-dark(#fdf1dc,#3a2c12)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root,:root[data-theme=dark]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
 .wrap{max-width:760px;margin:0 auto;padding:20px max(4vw,14px) 60px}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:12px;border-bottom:2px solid var(--azul)}
 header img{height:40px;display:block}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) header img{background:#fff;border-radius:6px;padding:3px 6px}}
 .quien{text-align:right;font-size:13px;color:var(--mut)}.quien b{color:var(--ink);font-weight:500}
 nav{display:flex;border-bottom:1px solid var(--linea);margin-bottom:18px}
 nav button{flex:1;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:12px 6px;font:500 14px Inter,sans-serif;color:var(--ink);cursor:pointer;min-height:44px}
