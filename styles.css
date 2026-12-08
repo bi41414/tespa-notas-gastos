@@ -1,0 +1,76 @@
+/* VOICE: herramienta de trabajo sobria, igual que la app de control horario de la empresa.
+   IDEA: la libreta de gastos del mes; cada gasto es una ficha con su ticket grapado.
+   PICTURE: el propio formulario y la lista de fichas del mes, con totales arriba.
+   COLOUR and TYPE: blanco, tinta casi negra, azul celeste del logo; Inter.
+   LAYOUT: una columna de 760px, cabecera con logo, pestañas subrayadas, tarjetas con borde azul. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1417);--ink:light-dark(#1d1d1b,#eef2f4);--mut:light-dark(#6b7280,#9aa4ad);
+--azul:#4dc0e8;--azul-d:light-dark(#1f8fbf,#6fd0f0);--azul-bg:light-dark(#eaf7fc,#13303c);
+--campo:light-dark(#f3f4f6,#1b2328);--linea:light-dark(#e5e7eb,#2a343b);--card:light-dark(#ffffff,#151c20);
+--rojo:light-dark(#d93a3a,#ff7b7b);--rojo-bg:light-dark(#fde8e8,#3a1d1d);
+--verde:light-dark(#1d8a4e,#6fd69c);--verde-bg:light-dark(#e3f6ea,#173323);
+--ambar:light-dark(#a86400,#f0b85a);--ambar-bg:light-dark(#fdf1dc,#3a2c12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.wrap{max-width:760px;margin:0 auto;padding:20px max(4vw,14px) 60px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:12px;border-bottom:2px solid var(--azul)}
+header img{height:40px;display:block}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) header img{background:#fff;border-radius:6px;padding:3px 6px}}
+.quien{text-align:right;font-size:13px;color:var(--mut)}.quien b{color:var(--ink);font-weight:500}
+nav{display:flex;border-bottom:1px solid var(--linea);margin-bottom:18px}
+nav button{flex:1;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:12px 6px;font:500 14px Inter,sans-serif;color:var(--ink);cursor:pointer;min-height:44px}
+nav button[aria-selected=true]{color:var(--azul-d);border-color:var(--azul);font-weight:600}
+h1{font-size:22px;line-height:1.2;margin:4px 0 14px}
+label.l{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+input,select,textarea{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--campo);border:1px solid var(--linea);border-radius:8px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical;min-height:80px}input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--azul);outline-offset:1px}
+.fila{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.fila.t3{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.seg button,.chips button{border:1px solid var(--linea);background:var(--campo);color:var(--ink);border-radius:8px;padding:10px;font:600 15px Inter,sans-serif;min-height:44px;cursor:pointer}
+.seg button[aria-pressed=true],.chips button[aria-pressed=true]{background:var(--azul-bg);border-color:var(--azul);color:var(--azul-d)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.chips button{font-weight:500;font-size:14px;padding:8px 14px}
+.btn{display:block;width:100%;border:0;border-radius:8px;background:var(--azul);color:#fff;font:600 15px Inter,sans-serif;padding:12px;min-height:46px;cursor:pointer;margin-top:18px}
+.btn.sec{background:var(--campo);color:var(--ink);border:1px solid var(--linea)}
+.btn:disabled{opacity:.55;cursor:default}
+.acc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.acc .btn{margin:0;font-size:14px;padding:10px 6px}
+.card{background:var(--card);border:1px solid var(--linea);border-left:4px solid var(--azul);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.card .tit{font-weight:600}.card .sub{font-size:13px;color:var(--mut)}
+.imp{font-weight:700;font-size:17px;white-space:nowrap;text-align:right}
+.pill{display:inline-block;font-size:12px;font-weight:500;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.p-ok{background:var(--verde-bg);color:var(--verde)}.p-no{background:var(--ambar-bg);color:var(--ambar)}.p-tipo{background:var(--campo);color:var(--mut)}
+.mesnav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}
+.mesnav button{background:none;border:0;color:var(--azul-d);font:500 14px Inter,sans-serif;cursor:pointer;min-height:44px;padding:0 4px}
+.mesnav input{text-align:center;max-width:220px;justify-self:center}
+.resumen{font-size:13px;color:var(--mut);margin:4px 0 14px}
+.totales{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.tot{border:1px solid var(--linea);border-left:4px solid var(--azul);border-radius:8px;padding:10px 12px}
+.tot .k{font-size:12px;color:var(--mut)}.tot .v{font-weight:700;font-size:clamp(18px,4vw,22px);white-space:nowrap}
+.vacio{text-align:center;color:var(--mut);padding:36px 10px;border:1px dashed var(--linea);border-radius:8px}
+.ticket{margin-top:10px;display:flex;gap:10px;align-items:center}
+.ticket img{width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid var(--linea);cursor:zoom-in}
+.foto{border:2px dashed var(--azul);border-radius:10px;padding:22px;text-align:center;background:var(--azul-bg);margin-top:14px}
+.foto img{max-width:100%;max-height:320px;border-radius:8px;display:block;margin:12px auto 0}
+.aviso{font-size:13px;padding:10px 12px;border-radius:8px;margin-top:12px}
+.aviso.err{background:var(--rojo-bg);color:var(--rojo)}.aviso.ok{background:var(--verde-bg);color:var(--verde)}.aviso.info{background:var(--campo);color:var(--mut)}
+.filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.oculto{display:none!important}
+#visor{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+#visor img{max-width:100%;max-height:100%;border-radius:8px}
+#visor button{position:absolute;top:12px;right:12px}
+dialog{border:1px solid var(--linea);border-radius:10px;background:var(--card);color:var(--ink);max-width:360px;width:calc(100% - 32px)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+@media(max-width:600px){.fila,.fila.t3{grid-template-columns:minmax(0,1fr)}.acc{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.card{animation:in .2s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+
+.login{max-width:380px;margin:8vh auto 0;padding:0 16px}
+.login img{height:64px;display:block;margin:0 auto 10px}
+.login h1{text-align:center;margin-bottom:20px}
+.pass{position:relative}.pass input{padding-right:64px}
+.pass button{position:absolute;right:4px;top:4px;bottom:4px;border:0;background:none;color:var(--azul-d);font:500 14px Inter,sans-serif;cursor:pointer;padding:0 10px}
+.enlace{background:none;border:0;color:var(--azul-d);font:500 14px Inter,sans-serif;cursor:pointer;padding:10px 0;min-height:44px;display:block;margin:6px auto 0}
+.salir{background:none;border:0;color:var(--azul-d);font:500 13px Inter,sans-serif;cursor:pointer;padding:0}
+body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}

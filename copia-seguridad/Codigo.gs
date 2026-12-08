@@ -1,0 +1,136 @@
+/**
+ * TESPA · Notas de gastos — Copia de seguridad diaria en Google Drive.
+ *
+ * Cada madrugada copia todos los gastos a la carpeta "TESPA Notas de gastos" de tu Drive:
+ *  - Hoja de cálculo "Copia de seguridad gastos", con una pestaña por mes (se reescribe entera cada noche).
+ *  - Las fotos de los tickets como JPG en "Copia de seguridad / Tickets / AAAA-MM".
+ * Es una segunda copia: los datos originales siguen en Firebase.
+ *
+ * Puesta en marcha (una sola vez): ejecuta la función `instalar` y acepta los permisos.
+ */
+const PROYECTO = 'tespa-notas-gastos';          // ID del proyecto de Firebase
+const CARPETA_ID = '1DrtYTLyEazwy3CdtFPGlVBiHlwyWPT1c'; // carpeta "TESPA Notas de gastos" de tu Drive
+const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROYECTO + '/databases/(default)/documents';
+const ZONA = 'America/Bogota';
+
+function instalar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('copiaDiaria').timeBased().everyDays(1).atHour(3).inTimezone(ZONA).create();
+  copiaDiaria();
+  Logger.log('Listo. Carpeta: ' + carpeta_().getUrl());
+}
+
+function copiaDiaria() {
+  const ss = hoja_();
+  const porMes = {};
+  let fotos = 0;
+  listar_('/usuarios', true).forEach(function (u) {
+    const uid = u._id;
+    const perfil = u;
+    const meses = {};
+    listar_('/usuarios/' + uid + '/meses').forEach(function (m) { meses[m._id] = m; });
+    const gastos = listar_('/usuarios/' + uid + '/gastos').filter(function (g) { return g.fecha && g.tipo; });
+    gastos.sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : (a.creado || 0) - (b.creado || 0); });
+    const cuenta = {};
+    gastos.forEach(function (g) {
+      const mes = g.fecha.slice(0, 7);
+      const pre = g.tipo === 'Viaje' ? 'VI' : 'OP';
+      cuenta[mes + pre] = (cuenta[mes + pre] || 0) + 1;
+      const ref = pre + '-' + ('0' + cuenta[mes + pre]).slice(-2);
+      const m = meses[mes] || {};
+      const tasa = g.divisa === 'EUR' ? 1 : ((m.tasas || {})[g.divisa] || '');
+      (porMes[mes] = porMes[mes] || []).push([
+        ref, "'" + g.fecha, perfil.nombre || uid, g.tipo, g.categoria, g.pais || '', g.comentario || '', g.divisa, g.importe,
+        tasa, tasa === '' ? '' : Math.round(g.importe * tasa * 100) / 100,
+        g.ticket ? 'Sí' : g.sinTicket ? 'Sin comprobante' : 'Pendiente', m.cerrado ? 'Cerrado ' + (m.fechaCierre || '') : 'Abierto',
+      ]);
+      if (g.ticket && guardarFoto_(uid, g, mes, ref)) fotos++;
+    });
+  });
+  const cab = ['Ref.', 'Fecha', 'Persona', 'Tipo', 'Categoría / concepto', 'País', 'Comentarios', 'Divisa', 'Importe', 'Tasa a EUR', 'Equiv. EUR', 'Ticket', 'Mes'];
+  Object.keys(porMes).sort().forEach(function (mes) {
+    let h = ss.getSheetByName(mes) || ss.insertSheet(mes);
+    h.clear();
+    h.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold').setBackground('#4DC0E8').setFontColor('#FFFFFF');
+    h.getRange(2, 1, porMes[mes].length, cab.length).setValues(porMes[mes]);
+    h.getRange(2, 9, porMes[mes].length, 1).setNumberFormat('#,##0.00');
+    h.getRange(2, 11, porMes[mes].length, 1).setNumberFormat('#,##0.00');
+    h.setFrozenRows(1);
+  });
+  const leeme = ss.getSheetByName('Léeme');
+  leeme.getRange('A3').setValue('Última copia: ' + Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd HH:mm') + ' · fotos nuevas: ' + fotos);
+}
+
+// ---------- Fotos de tickets ----------
+function guardarFoto_(uid, g, mes, ref) {
+  const dir = subcarpeta_(subcarpeta_(subcarpeta_(carpeta_(), 'Copia de seguridad'), 'Tickets'), mes);
+  const nombre = ref + ' ' + g.fecha + ' ' + g.categoria.replace(/[\/\\]/g, '-') + ' ' + g._id + '.jpg';
+  if (dir.getFilesByName(nombre).hasNext()) return false; // ya copiada
+  let t;
+  try { t = api_('/usuarios/' + uid + '/tickets/' + g.ticket); } catch (e) { return false; }
+  const img = convertir_({ mapValue: { fields: t.fields || {} } }).img || '';
+  const b64 = img.split(',')[1];
+  if (!b64) return false;
+  dir.createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', nombre));
+  return true;
+}
+
+// ---------- Firestore (con tu propia cuenta de Google, propietaria del proyecto) ----------
+function api_(ruta) {
+  const r = UrlFetchApp.fetch(BASE + ruta, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error('Firestore ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText() || '{}');
+}
+
+// Lista los documentos de una colección. showMissing incluye usuarios sin ficha (solo con subcolecciones).
+function listar_(ruta, showMissing) {
+  const res = [];
+  let token = '';
+  do {
+    const r = api_(ruta + '?pageSize=300' + (showMissing ? '&showMissing=true' : '') + (token ? '&pageToken=' + token : ''));
+    (r.documents || []).forEach(function (d) {
+      const o = convertir_({ mapValue: { fields: d.fields || {} } });
+      o._id = d.name.split('/').pop();
+      res.push(o);
+    });
+    token = r.nextPageToken || '';
+  } while (token);
+  return res;
+}
+
+function convertir_(v) {
+  if (v == null) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('nullValue' in v) return null;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(convertir_);
+  if ('mapValue' in v) {
+    const o = {};
+    Object.keys(v.mapValue.fields || {}).forEach(function (k) { o[k] = convertir_(v.mapValue.fields[k]); });
+    return o;
+  }
+  return null;
+}
+
+// ---------- Drive ----------
+function carpeta_() { return DriveApp.getFolderById(CARPETA_ID); }
+function subcarpeta_(padre, nombre) {
+  const it = padre.getFoldersByName(nombre);
+  return it.hasNext() ? it.next() : padre.createFolder(nombre);
+}
+function hoja_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('HOJA_ID');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* se creará otra */ } }
+  const ss = SpreadsheetApp.create('Copia de seguridad gastos');
+  ss.setSpreadsheetTimeZone(ZONA);
+  DriveApp.getFileById(ss.getId()).moveTo(subcarpeta_(carpeta_(), 'Copia de seguridad'));
+  props.setProperty('HOJA_ID', ss.getId());
+  const primera = ss.getSheets()[0];
+  primera.setName('Léeme');
+  primera.getRange('A1').setValue('Copia de seguridad automática de TESPA Notas de gastos. No edites estas pestañas: se rellenan solas cada noche.');
+  return ss;
+}

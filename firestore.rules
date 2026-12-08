@@ -1,0 +1,51 @@
+rules_version = '2';
+// Reglas de seguridad de TESPA · Notas de gastos.
+// Cada persona solo puede leer y escribir sus propios datos, dentro de usuarios/{su uid}.
+// No hay registro público: los usuarios se crean a mano en la consola de Firebase (Authentication > Agregar usuario).
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function propio(uid) { return request.auth != null && request.auth.uid == uid; }
+    function mesDe(fecha) { return fecha.split('-')[0] + '-' + fecha.split('-')[1]; }
+    function mesCerrado(uid, mes) {
+      return exists(/databases/$(db)/documents/usuarios/$(uid)/meses/$(mes))
+        && get(/databases/$(db)/documents/usuarios/$(uid)/meses/$(mes)).data.get('cerrado', false) == true;
+    }
+    function gastoValido(g) {
+      return g.keys().hasOnly(['tipo', 'fecha', 'categoria', 'importe', 'divisa', 'pais', 'comentario', 'ticket', 'sinTicket', 'creado'])
+        && g.tipo in ['Operativo', 'Viaje']
+        && g.fecha is string && g.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && g.categoria is string && g.categoria.size() <= 40
+        && (g.importe is int || g.importe is float) && g.importe > 0
+        && g.divisa is string && g.divisa.size() == 3
+        && g.get('pais', '') is string && g.get('pais', '').size() <= 60
+        && g.get('comentario', '') is string && g.get('comentario', '').size() <= 500;
+    }
+
+    // Perfil: nombre y departamento que salen en el informe.
+    match /usuarios/{uid} {
+      allow read, write: if propio(uid);
+
+      // Gastos: no se pueden crear, cambiar ni borrar en un mes cerrado.
+      match /gastos/{id} {
+        allow read: if propio(uid);
+        allow create: if propio(uid) && gastoValido(request.resource.data) && !mesCerrado(uid, mesDe(request.resource.data.fecha));
+        allow update: if propio(uid) && gastoValido(request.resource.data)
+          && !mesCerrado(uid, mesDe(resource.data.fecha)) && !mesCerrado(uid, mesDe(request.resource.data.fecha));
+        allow delete: if propio(uid) && !mesCerrado(uid, mesDe(resource.data.fecha));
+      }
+
+      // Fotos de los tickets (JPEG comprimido, menos de 1 MB).
+      match /tickets/{id} {
+        allow read, delete: if propio(uid);
+        allow create, update: if propio(uid) && request.resource.data.img is string
+          && request.resource.data.img.matches('^data:image/jpeg;base64,.*') && request.resource.data.img.size() < 1000000;
+      }
+
+      // Datos de cada mes: tasas de cambio, anticipo y cierre.
+      match /meses/{mes} {
+        allow read: if propio(uid);
+        allow write: if propio(uid) && mes.matches('^[0-9]{4}-[0-9]{2}$');
+      }
+    }
+  }
+}

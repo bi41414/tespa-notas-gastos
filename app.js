@@ -1,0 +1,536 @@
+// TESPA · Notas de gastos. App personal: registro de gastos con foto del ticket e informe mensual en PDF y Excel.
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {
+  initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
+  doc, collection, setDoc, updateDoc, deleteDoc, getDoc, onSnapshot,
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const fbApp = initializeApp(firebaseConfig);
+const auth = getAuth(fbApp);
+let fs;
+// Caché local: se pueden registrar gastos sin cobertura y se envían al volver la conexión.
+try { fs = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+catch (e) { fs = getFirestore(fbApp); }
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Sin conexión, Firestore guarda la escritura en local pero la promesa no se resuelve hasta llegar al servidor.
+const rapido = (p) => { p.catch((e) => console.error(e)); return Promise.race([p, new Promise((r) => setTimeout(r, 2500))]); };
+
+// Almacén con la misma forma que usaba el prototipo: gastos, "_config" (perfil) y "_mes-AAAA-MM" (cierre).
+function almacen(uid) {
+  const ref = (id) => id === '_config' ? doc(fs, 'usuarios', uid)
+    : id.startsWith('_mes-') ? doc(fs, 'usuarios', uid, 'meses', id.slice(5))
+    : doc(fs, 'usuarios', uid, 'gastos', id);
+  return {
+    doc: (id) => ({
+      set: (v) => rapido(id === '_config' ? setDoc(ref(id), v, { merge: true }) : setDoc(ref(id), v)),
+      update: (v) => rapido(updateDoc(ref(id), v)),
+      delete: () => rapido(deleteDoc(ref(id))),
+    }),
+    onSnapshot(cb, err) {
+      let gs = null, ms = null, cf = null;
+      const emit = () => {
+        if (!gs || !ms || !cf) return;
+        cb({ docs: [
+          ...gs.docs.map((s) => ({ id: s.id, data: () => s.data() })),
+          ...ms.docs.map((s) => ({ id: '_mes-' + s.id, data: () => s.data() })),
+          ...(cf.exists() ? [{ id: '_config', data: () => cf.data() }] : []),
+        ] });
+      };
+      const fin = [
+        onSnapshot(collection(fs, 'usuarios', uid, 'gastos'), (s) => { gs = s; emit(); }, err),
+        onSnapshot(collection(fs, 'usuarios', uid, 'meses'), (s) => { ms = s; emit(); }, err),
+        onSnapshot(doc(fs, 'usuarios', uid), (s) => { cf = s; emit(); }, err),
+      ];
+      return () => fin.forEach((f) => f());
+    },
+  };
+}
+
+// Fotos de tickets: se guardan comprimidas dentro de Firestore (el plan gratuito no incluye Storage).
+const cacheTk = new Map();
+const MAX_FOTO = 900000; // caracteres del dataURL; el límite de un documento es 1 MiB
+async function aDataURL(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+    let lado = 1400, q = 0.75, data = '';
+    for (let n = 0; n < 8; n++) {
+      const k = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      data = c.toDataURL('image/jpeg', q);
+      if (data.length <= MAX_FOTO) return data;
+      lado = Math.round(lado * 0.8); q = Math.max(0.5, q - 0.05);
+    }
+    throw new Error('foto demasiado grande');
+  } finally { URL.revokeObjectURL(url); }
+}
+function fotos(uid) {
+  return {
+    async upload(blob) {
+      const data = await aDataURL(blob);
+      const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await rapido(setDoc(doc(fs, 'usuarios', uid, 'tickets', id), { img: data, creado: Date.now() }));
+      cacheTk.set(id, data);
+      return { id };
+    },
+    delete: (id) => { cacheTk.delete(id); return rapido(deleteDoc(doc(fs, 'usuarios', uid, 'tickets', id))); },
+  };
+}
+let uidActual = null;
+async function urlTicket(id) {
+  if (cacheTk.has(id)) return cacheTk.get(id);
+  const s = await getDoc(doc(fs, 'usuarios', uidActual, 'tickets', id));
+  if (!s.exists()) throw new Error('sin ticket');
+  cacheTk.set(id, s.data().img);
+  return s.data().img;
+}
+function miniaturas() {
+  for (const im of document.querySelectorAll('img[data-tk]:not([src])')) {
+    urlTicket(im.dataset.tk).then((u) => { im.src = u; }).catch(() => { im.alt = 'Ticket no disponible'; });
+  }
+}
+let logoCache = null;
+async function logoPDF() {
+  if (logoCache) return logoCache;
+  const b = await (await fetch('icons/logo-pdf.png')).blob();
+  logoCache = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+  return logoCache;
+}
+
+// Descargas: en el móvil abre el menú Compartir (guardar en Archivos, enviar por correo…); en el ordenador descarga.
+const descargas = {
+  async save({ filename, data }) {
+    const tipo = filename.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const file = new File([data], filename, { type: tipo });
+    const movil = matchMedia('(pointer:coarse)').matches;
+    if (movil && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: filename }); return { status: 'saved' }; }
+      catch (e) { if (e && e.name === 'AbortError') throw { code: 'declined' }; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return { status: 'saved' };
+  },
+};
+
+
+const CATS = {Operativo:["Comida","Combustible","Compra material","Otros"], Viaje:["Comida/cena","Taxis","Tiquetes","Otros"]};
+const DIVISAS = ["COP","EUR","USD","MXN","PEN","CLP","ARS","BRL","GBP","CHF"];
+const PAISES = ["Colombia","España","Panamá","México","Perú","Chile","Ecuador","Argentina","Brasil","Estados Unidos","Costa Rica","República Dominicana","Guatemala","Venezuela","Uruguay","Paraguay","Bolivia","Portugal","Francia","Alemania","Italia","Reino Unido"];
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const fmt = n => Number(n).toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
+const fFecha = s => { const [y,m,d] = s.split("-"); return `${d}/${m}/${y}`; };
+const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem("ng-"+k); localStorage.setItem("ng-"+k, v); } catch(e) { return null; } };
+
+let db = null, assets = null, col = null, gastos = [], editId = null, fotoId = null, tipo = "Operativo", cat = null, filtro = "";
+let unsub = null, ultimo = null, hechoId = null, meses = {}, config = {}, nombreCuenta = "", downloads = null;
+const cerrado = mes => !!(meses[mes] && meses[mes].cerrado);
+
+$("#divisa").innerHTML = DIVISAS.map(d => `<option>${d}</option>`).join("");
+$("#paises").innerHTML = PAISES.map(p => `<option value="${esc(p)}">`).join("");
+
+function setTipo(t, keepCat) {
+  tipo = t;
+  for (const b of $("#tipo").children) b.setAttribute("aria-pressed", b.dataset.v === t);
+  $("#pais-box").classList.toggle("oculto", t !== "Viaje");
+  $("#cat-lbl").textContent = t === "Viaje" ? "Concepto" : "Categoría";
+  if (!keepCat) cat = null;
+  $("#cat").innerHTML = CATS[t].map(c => `<button type="button" data-v="${esc(c)}" aria-pressed="${c===cat}">${esc(c)}</button>`).join("");
+}
+function limpiar() {
+  editId = null;
+  $("#f-titulo").textContent = "Registrar gasto";
+  $("#guardar").textContent = "Guardar y añadir ticket";
+  $("#cancelar").classList.add("oculto");
+  $("#fecha").value = hoy();
+  $("#importe").value = "";
+  $("#coment").value = "";
+  $("#pais").value = pref("pais") || "";
+  $("#divisa").value = pref("divisa") || "COP";
+  setTipo(pref("tipo") || "Operativo");
+  $("#f-msg").innerHTML = "";
+}
+function msg(el, clase, texto) { $(el).innerHTML = `<div class="aviso ${clase}">${esc(texto)}</div>`; }
+
+$("#tipo").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setTipo(b.dataset.v); });
+$("#cat").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; cat = b.dataset.v; for (const x of $("#cat").children) x.setAttribute("aria-pressed", x === b); });
+
+function vista(v) {
+  $("#tab-nuevo").setAttribute("aria-selected", v === "nuevo");
+  $("#tab-lista").setAttribute("aria-selected", v === "lista");
+  $("#v-nuevo").classList.toggle("oculto", v !== "nuevo");
+  $("#v-lista").classList.toggle("oculto", v !== "lista");
+  $("#v-hecho").classList.toggle("oculto", v !== "hecho");
+  $("#tab-inf").setAttribute("aria-selected", v === "inf");
+  $("#v-inf").classList.toggle("oculto", v !== "inf");
+  if (v === "lista") render();
+  if (v === "inf") renderInf();
+}
+$("#tab-inf").onclick = () => vista("inf");
+$("#tab-nuevo").onclick = () => { $("#paso-foto").classList.add("oculto"); $("#form").classList.remove("oculto"); vista("nuevo"); };
+$("#tab-lista").onclick = () => vista("lista");
+
+function leerImporte(v) {
+  v = v.replace(/[\s$€]/g, "");
+  if (v.includes(",")) v = v.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, "");
+  return parseFloat(v);
+}
+$("#form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const importe = leerImporte($("#importe").value);
+  const fecha = $("#fecha").value, pais = $("#pais").value.trim(), divisa = $("#divisa").value;
+  if (!fecha) return msg("#f-msg","err","Indica la fecha del gasto.");
+  if (!cat) return msg("#f-msg","err", tipo === "Viaje" ? "Elige el concepto del gasto." : "Elige la categoría del gasto.");
+  if (!(importe > 0)) return msg("#f-msg","err","Escribe un importe mayor que cero.");
+  if (tipo === "Viaje" && !pais) return msg("#f-msg","err","Indica el país del gasto de viaje.");
+  if (!col) return msg("#f-msg","err","No hay conexión con el almacenamiento. Prueba a recargar la página.");
+  if (cerrado(fecha.slice(0, 7))) return msg("#f-msg","err","Ese mes ya está cerrado. Reábrelo en Informes si necesitas cambiarlo.");
+  const g = {tipo, fecha, categoria: cat, importe: Math.round(importe*100)/100, divisa, pais: tipo === "Viaje" ? pais : "", comentario: $("#coment").value.trim()};
+  $("#guardar").disabled = true;
+  try {
+    let id = editId, previo = gastos.find(x => x.id === editId);
+    if (previo) { g.ticket = previo.ticket || null; g.sinTicket = !!previo.sinTicket; g.creado = previo.creado; } else { g.ticket = null; g.sinTicket = false; g.creado = Date.now(); }
+    if (!id) id = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await col.doc(id).set(g);
+    pref("tipo", tipo); pref("divisa", divisa); if (pais) pref("pais", pais);
+    const era = editId; limpiar();
+    if (era && (g.ticket || g.sinTicket)) { ultimo = {id, ...g}; fotoId = id; cerrarFoto("Gasto corregido."); return; }
+    ultimo = {id, ...g};
+    abrirFoto(ultimo);
+  } catch (err) { msg("#f-msg","err","No se pudo guardar el gasto. Inténtalo de nuevo."); }
+  finally { $("#guardar").disabled = false; }
+});
+$("#cancelar").onclick = () => { limpiar(); vista("lista"); };
+
+function abrirFoto(g) {
+  fotoId = g.id;
+  vista("nuevo");
+  $("#form").classList.add("oculto");
+  $("#paso-foto").classList.remove("oculto");
+  $("#pf-tit").textContent = `${g.categoria} · ${g.tipo}`;
+  $("#pf-sub").textContent = fFecha(g.fecha) + (g.pais ? " · " + g.pais : "");
+  $("#pf-imp").textContent = `${fmt(g.importe)} ${g.divisa}`;
+  $("#archivo").value = ""; $("#pf-prev").classList.add("oculto"); $("#pf-subir").disabled = true; $("#pf-msg").innerHTML = "";
+  window.scrollTo(0, 0);
+}
+function cerrarFoto(texto) {
+  const g = (ultimo && ultimo.id === fotoId) ? ultimo : gastos.find(x => x.id === fotoId);
+  hechoId = g ? g.id : null;
+  fotoId = null; $("#paso-foto").classList.add("oculto"); $("#form").classList.remove("oculto");
+  if (!g || !texto) return vista("lista");
+  $("#h-txt").textContent = texto;
+  $("#h-tit").textContent = `${g.categoria} · ${g.tipo}`;
+  $("#h-sub").textContent = fFecha(g.fecha) + (g.pais ? " · " + g.pais : "") + (g.comentario ? " · " + g.comentario : "");
+  $("#h-imp").textContent = `${fmt(g.importe)} ${g.divisa}`;
+  vista("hecho");
+}
+$("#h-otro").onclick = () => { limpiar(); if (ultimo) $("#fecha").value = ultimo.fecha; vista("nuevo"); $("#importe").focus(); };
+$("#h-lista").onclick = () => vista("lista");
+$("#h-corregir").onclick = () => { const g = gastos.find(x => x.id === hechoId) || ultimo; if (g) editar(g); };
+$("#pf-luego").onclick = () => cerrarFoto("Gasto guardado. Puedes añadir el ticket más tarde desde Mis gastos.");
+$("#pf-nada").onclick = async () => {
+  try { await col.doc(fotoId).update({sinTicket: true}); cerrarFoto("Gasto guardado sin comprobante."); }
+  catch (e) { msg("#pf-msg","err","No se pudo guardar. Inténtalo de nuevo."); }
+};
+
+let blobFoto = null;
+async function reducir(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+    const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth*k); c.height = Math.round(img.naturalHeight*k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(b => ok(b || file), "image/jpeg", 0.82));
+  } catch (e) { return file; } finally { URL.revokeObjectURL(url); }
+}
+$("#archivo").addEventListener("change", async () => {
+  const f = $("#archivo").files[0]; if (!f) return;
+  $("#pf-msg").innerHTML = "";
+  blobFoto = await reducir(f);
+  const p = $("#pf-prev"); p.src = URL.createObjectURL(blobFoto); p.classList.remove("oculto");
+  $("#pf-subir").disabled = !assets;
+});
+$("#pf-subir").onclick = async () => {
+  if (!blobFoto || !fotoId || !assets) return;
+  const g = gastos.find(x => x.id === fotoId);
+  $("#pf-subir").disabled = true; $("#pf-subir").textContent = "Subiendo…";
+  try {
+    const a = await assets.upload(blobFoto);
+    await col.doc(fotoId).update({ticket: a.id, sinTicket: false});
+    blobFoto = null; cerrarFoto("Gasto guardado con su ticket.");
+  } catch (e) { msg("#pf-msg","err","No se pudo subir la foto. Revisa la conexión e inténtalo de nuevo."); $("#pf-subir").disabled = false; }
+  finally { $("#pf-subir").textContent = "Asignar como comprobante"; }
+};
+
+// Lista del mes
+const mesActual = () => $("#mes").value || hoy().slice(0, 7);
+$("#mes").value = hoy().slice(0, 7);
+function mover(d) { const [y, m] = mesActual().split("-").map(Number); const t = new Date(y, m - 1 + d, 1); $("#mes").value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}`; render(); }
+$("#mes-ant").onclick = () => mover(-1); $("#mes-sig").onclick = () => mover(1); $("#mes").onchange = render;
+$("#filtro").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; filtro = b.dataset.v; for (const x of $("#filtro").children) x.setAttribute("aria-pressed", x === b); render(); });
+
+function render() {
+  const mes = mesActual(), [y, m] = mes.split("-").map(Number);
+  const delMes = gastos.filter(g => g.fecha.startsWith(mes)).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado);
+  const pend = g => !g.ticket && !g.sinTicket;
+  const sin = delMes.filter(pend).length;
+  $("#resumen").textContent = `${MESES[m-1]} de ${y}${cerrado(mes) ? " (cerrado)" : ""} · ${delMes.length} ${delMes.length === 1 ? "gasto" : "gastos"} · ${sin} pendientes de ticket`;
+  const porDiv = {};
+  for (const g of delMes) porDiv[g.divisa] = (porDiv[g.divisa] || 0) + g.importe;
+  const ks = Object.keys(porDiv).sort();
+  $("#totales").innerHTML = ks.length ? ks.map(d => `<div class="tot"><div class="k">Total en ${esc(d)}</div><div class="v">${fmt(porDiv[d])}</div></div>`).join("") : "";
+  const vis = delMes.filter(g => !filtro || (filtro === "sin" ? pend(g) : g.tipo === filtro));
+  if (!db) { $("#lista").innerHTML = `<div class="vacio">Cargando tus gastos…</div>`; return; }
+  if (!vis.length) { $("#lista").innerHTML = `<div class="vacio">${delMes.length ? "Ningún gasto coincide con el filtro." : "No hay gastos registrados en este mes."}</div>`; return; }
+  $("#lista").innerHTML = vis.map(g => `
+    <div class="card" data-id="${esc(g.id)}">
+      <div class="top">
+        <div><div class="tit">${esc(g.categoria)}</div>
+          <div class="sub">${esc(fFecha(g.fecha))}${g.pais ? " · " + esc(g.pais) : ""}</div>
+          ${g.comentario ? `<div class="sub" style="color:var(--ink);margin-top:4px">${esc(g.comentario)}</div>` : ""}</div>
+        <div><div class="imp">${fmt(g.importe)} ${esc(g.divisa)}</div>
+          <div style="text-align:right;margin-top:4px"><span class="pill p-tipo">${esc(g.tipo)}</span>
+          <span class="pill ${g.ticket ? "p-ok" : g.sinTicket ? "p-tipo" : "p-no"}">${g.ticket ? "Con ticket" : g.sinTicket ? "Sin comprobante" : "Pendiente"}</span></div></div>
+      </div>
+      ${g.ticket ? `<div class="ticket"><img alt="Ticket" data-tk="${esc(g.ticket)}" data-act="ver"><span class="sub">Comprobante asignado</span></div>` : ""}
+      ${cerrado(g.fecha.slice(0, 7)) ? "" : `<div class="acc">
+        <button class="btn" data-act="foto">${g.ticket ? "Cambiar ticket" : "Añadir ticket"}</button>
+        <button class="btn sec" data-act="editar">Corregir</button>
+        <button class="btn sec" data-act="borrar">Eliminar</button>
+      </div>`}
+    </div>`).join("");
+  miniaturas();
+}
+$("#lista").addEventListener("click", e => {
+  const t = e.target.closest("[data-act]"); if (!t) return;
+  const g = gastos.find(x => x.id === t.closest(".card").dataset.id); if (!g) return;
+  const a = t.dataset.act;
+  if (a === "ver") { $("#visor img").src = t.src; $("#visor").classList.remove("oculto"); }
+  if (a === "foto") abrirFoto(g);
+  if (a === "editar") editar(g);
+  if (a === "borrar") borrar(g);
+});
+function editar(g) {
+    vista("nuevo"); $("#paso-foto").classList.add("oculto"); $("#form").classList.remove("oculto");
+    editId = g.id; cat = g.categoria; setTipo(g.tipo, true);
+    $("#fecha").value = g.fecha; $("#importe").value = String(g.importe).replace(".", ","); $("#divisa").value = g.divisa; $("#pais").value = g.pais || ""; $("#coment").value = g.comentario || "";
+    $("#f-titulo").textContent = "Corregir gasto"; $("#guardar").textContent = "Guardar cambios"; $("#cancelar").classList.remove("oculto");
+    $("#f-msg").innerHTML = ""; window.scrollTo(0, 0);
+}
+function borrar(g) {
+    $("#dlg-txt").textContent = `¿Eliminar el gasto de ${g.categoria} del ${fFecha(g.fecha)} por ${fmt(g.importe)} ${g.divisa}?`;
+    $("#dlg").returnValue = ""; $("#dlg").showModal();
+    $("#dlg-si").onclick = async () => {
+      $("#dlg").close();
+      try { await col.doc(g.id).delete(); if (g.ticket && assets) assets.delete(g.ticket).catch(() => {}); } catch (err) { alertar("No se pudo eliminar el gasto."); }
+    };
+}
+$("#dlg-no").onclick = () => $("#dlg").close();
+$("#visor").onclick = () => $("#visor").classList.add("oculto");
+function alertar(t) { $("#resumen").textContent = t; }
+
+limpiar();
+render();
+
+// ---------------- Informes
+$("#im").value = hoy().slice(0, 7);
+// por defecto, el mes anterior si estamos en los primeros 10 días
+if (new Date().getDate() <= 10) { const d = new Date(); const t = new Date(d.getFullYear(), d.getMonth() - 1, 1); $("#im").value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}`; }
+const imes = () => $("#im").value || hoy().slice(0, 7);
+function imover(d) { const [y, m] = imes().split("-").map(Number); const t = new Date(y, m - 1 + d, 1); $("#im").value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}`; $("#i-msg").innerHTML = ""; renderInf(); }
+$("#im-ant").onclick = () => imover(-1); $("#im-sig").onclick = () => imover(1); $("#im").onchange = () => renderInf();
+const BASE = "EUR";
+function datosMes(mes) { const m = meses[mes] || {}; return {tasas: {...(m.tasas || {})}, fuente: m.fuente || "", anticipo: m.anticipo || 0, cerrado: !!m.cerrado, fechaCierre: m.fechaCierre || ""}; }
+let pintando = false;
+function renderInf() {
+  const mes = imes(), [y, m] = mes.split("-").map(Number), dm = datosMes(mes);
+  const delMes = gastos.filter(g => g.fecha.startsWith(mes));
+  const pend = delMes.filter(g => !g.ticket && !g.sinTicket).length;
+  $("#i-res").textContent = `${MESES[m-1]} de ${y} · ${delMes.length} ${delMes.length === 1 ? "gasto" : "gastos"} · informe NG-${mes}`;
+  const est = $("#i-estado");
+  est.className = "pill " + (dm.cerrado ? "p-ok" : "p-no");
+  est.textContent = dm.cerrado ? `Cerrado el ${fFecha(dm.fechaCierre)}` : "Abierto";
+  const divs = [...new Set(delMes.map(g => g.divisa))].filter(d => d !== BASE).sort();
+  // Tasas
+  const actuales = {};
+  for (const i of document.querySelectorAll("#i-tasas input")) actuales[i.dataset.d] = i.value;
+  $("#i-tasas").innerHTML = divs.length ? `<label class="l">Tasas de cambio a euros</label>` + divs.map(d => `
+    <div class="fila t3" style="align-items:center;margin-top:6px"><div style="font-size:15px">1 ${esc(d)} =</div>
+    <div><input data-d="${esc(d)}" inputmode="decimal" placeholder="0,000000" aria-label="Tasa ${esc(d)} a EUR"></div></div>`).join("") : "";
+  pintando = true;
+  for (const i of document.querySelectorAll("#i-tasas input")) {
+    const v = dm.tasas[i.dataset.d];
+    i.value = actuales[i.dataset.d] !== undefined && document.activeElement && document.activeElement.dataset && document.activeElement.dataset.d === i.dataset.d ? actuales[i.dataset.d] : (v ? String(v).replace(".", ",") : "");
+    i.disabled = dm.cerrado;
+  }
+  if (document.activeElement !== $("#i-ant")) $("#i-ant").value = dm.anticipo ? fmt(dm.anticipo) : "";
+  if (document.activeElement !== $("#i-fuente")) $("#i-fuente").value = dm.fuente;
+  for (const id of ["#i-ant", "#i-fuente", "#i-nombre", "#i-dep"]) $(id).disabled = dm.cerrado;
+  pintando = false;
+  // Totales en EUR
+  const faltan = divs.filter(d => !(dm.tasas[d] > 0));
+  let tot = 0;
+  for (const g of delMes) tot += g.divisa === BASE ? g.importe : g.importe * (dm.tasas[g.divisa] || 0);
+  $("#i-tot").innerHTML = delMes.length ? `<div class="tot"><div class="k">Total gastos (EUR)</div><div class="v">${faltan.length ? "—" : fmt(tot)}</div></div>
+    <div class="tot"><div class="k">Total a reembolsar (EUR)</div><div class="v" style="color:var(--azul-d)">${faltan.length ? "—" : fmt(tot - dm.anticipo)}</div></div>` : "";
+  const av = [];
+  if (!delMes.length) av.push(["info", "No hay gastos registrados en este mes."]);
+  if (faltan.length) av.push(["err", `Falta la tasa de cambio de ${faltan.join(", ")}.`]);
+  if (pend) av.push(["err", `${pend} ${pend === 1 ? "gasto está pendiente" : "gastos están pendientes"} de ticket. Añádelo o márcalo como sin comprobante en Mis gastos.`]);
+  if (!dm.cerrado && delMes.length && !faltan.length) av.push(["info", "Puedes descargar el informe como borrador antes de cerrar el mes."]);
+  $("#i-avisos").innerHTML = av.map(([c, t]) => `<div class="aviso ${c}">${esc(t)}</div>`).join("");
+  const listo = delMes.length && !faltan.length && col;
+  $("#i-pdf").disabled = $("#i-xls").disabled = !listo || !downloads;
+  $("#i-cerrar").textContent = dm.cerrado ? "Reabrir mes" : "Cerrar mes";
+  $("#i-cerrar").disabled = !col || (!dm.cerrado && (!listo || pend > 0));
+}
+async function guardarMes(cambios) {
+  const mes = imes(), dm = datosMes(mes);
+  const nuevo = {...dm, ...cambios};
+  meses[mes] = nuevo;
+  try { await col.doc("_mes-" + mes).set(nuevo); } catch (e) { msg("#i-msg", "err", "No se pudo guardar. Revisa la conexión."); }
+}
+$("#i-tasas").addEventListener("change", e => {
+  const i = e.target.closest("input"); if (!i || pintando) return;
+  const v = parseFloat(i.value.replace(/\s/g, "").replace(",", "."));
+  const t = {...datosMes(imes()).tasas}; if (v > 0) t[i.dataset.d] = v; else delete t[i.dataset.d];
+  guardarMes({tasas: t}).then(renderInf);
+});
+$("#i-ant").addEventListener("change", () => { const v = leerImporte($("#i-ant").value || "0"); guardarMes({anticipo: v > 0 ? Math.round(v*100)/100 : 0}).then(renderInf); });
+$("#i-fuente").addEventListener("change", () => guardarMes({fuente: $("#i-fuente").value.trim()}));
+const guardarConfig = () => col && col.doc("_config").set({nombre: $("#i-nombre").value.trim(), departamento: $("#i-dep").value.trim()}).catch(() => {});
+$("#i-nombre").addEventListener("change", guardarConfig); $("#i-dep").addEventListener("change", guardarConfig);
+
+$("#i-cerrar").onclick = async () => {
+  const dm = datosMes(imes());
+  if (dm.cerrado) { await guardarMes({cerrado: false, fechaCierre: ""}); renderInf(); return; }
+  const d = new Date(), f = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  await guardarMes({cerrado: true, fechaCierre: f}); renderInf();
+  msg("#i-msg", "ok", "Mes cerrado. Ya no se pueden añadir ni cambiar gastos de este mes. Descarga el PDF y el Excel para enviarlos.");
+};
+
+const libs = {}; let fallos = 0;
+function cargar(src) {
+  return libs[src] || (libs[src] = new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { delete libs[src]; ko(new Error("lib")); }; document.head.appendChild(s); }));
+}
+async function imagenTicket(id) {
+  const src = await urlTicket(id), url = null;
+  const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+  if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const k = Math.min(1, 1300 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  return {img: c.toDataURL("image/jpeg", 0.8), w: c.width, h: c.height};
+}
+async function datosInforme(conImagenes) {
+  const mes = imes(), [y, m] = mes.split("-").map(Number), dm = datosMes(mes);
+  const gs = gastos.filter(g => g.fecha.startsWith(mes)).map(g => ({...g}));
+  if (conImagenes) {
+    let n = 0; fallos = 0; const conT = gs.filter(g => g.ticket);
+    for (const g of conT) {
+      $("#i-msg").innerHTML = `<div class="aviso info">Preparando tickets ${++n} de ${conT.length}…</div>`;
+      try { Object.assign(g, await imagenTicket(g.ticket)); } catch (e) { fallos++; }
+    }
+  }
+  const lg = document.querySelector("header img");
+  return {empleado: $("#i-nombre").value.trim() || nombreCuenta || "Empleado", empresa: "Tespa", departamento: $("#i-dep").value.trim(),
+          numero: `NG-${mes}`, mes: m, anio: y, cierre: dm.cerrado ? dm.fechaCierre : "", generado: hoy(), base: BASE,
+          tasas: dm.tasas, fuente: dm.fuente, anticipo: dm.anticipo, gastos: gs, logo: await logoPDF(), logoW: 600, logoH: 351};
+}
+async function descargar(tipo) {
+  const btn = tipo === "pdf" ? $("#i-pdf") : $("#i-xls"), txt = btn.textContent;
+  btn.disabled = true; btn.textContent = "Generando…"; $("#i-msg").innerHTML = "";
+  try {
+    let data;
+    if (tipo === "pdf") {
+      await cargar("vendor/jspdf.umd.min.js"); await cargar("vendor/jspdf.plugin.autotable.min.js");
+      data = INF.pdf(await datosInforme(true));
+    } else {
+      await cargar("vendor/exceljs.min.js");
+      data = await INF.excel(await datosInforme(false));
+    }
+    const borr = datosMes(imes()).cerrado ? "" : "-borrador";
+    $("#i-msg").innerHTML = "";
+    await downloads.save({filename: `Nota-gastos-${imes()}${borr}.${tipo === "pdf" ? "pdf" : "xlsx"}`, data: new Blob([data])});
+    msg("#i-msg", fallos ? "err" : "ok", tipo === "pdf" ? (fallos ? `PDF generado, pero ${fallos} ${fallos === 1 ? "ticket no se pudo incluir" : "tickets no se pudieron incluir"} en el anexo.` : "PDF generado.") : "Excel generado.");
+  } catch (e) {
+    const c = e && e.code;
+    if (c === "declined") msg("#i-msg", "info", "Descarga cancelada.");
+    else if (c === "host_unavailable") msg("#i-msg", "err", "Esta app no puede guardar archivos aquí. Ábrela en el navegador o en el ordenador para descargarlo.");
+    else if (e && e.message === "lib") msg("#i-msg", "err", "No se pudo cargar el generador. Revisa la conexión e inténtalo de nuevo.");
+    else msg("#i-msg", "err", "No se pudo generar el archivo. Inténtalo de nuevo.");
+  } finally { btn.textContent = txt; renderInf(); }
+}
+$("#i-pdf").onclick = () => descargar("pdf");
+$("#i-xls").onclick = () => descargar("xlsx");
+renderInf();
+
+
+// ---------------- Sesión
+const vistas = (v) => { for (const id of ['vista-login', 'vista-app', 'vista-carga']) document.getElementById(id).classList.toggle('oculto', id !== v); };
+const msgLogin = (clase, t) => msg('#l-msg', clase, t);
+$('#l-ver').onclick = () => { const p = $('#l-pass'); p.type = p.type === 'password' ? 'text' : 'password'; $('#l-ver').textContent = p.type === 'password' ? 'Ver' : 'Ocultar'; };
+$('#form-login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = $('#l-email').value.trim(), pass = $('#l-pass').value;
+  if (!email || !pass) return msgLogin('err', 'Escribe tu correo y tu contraseña.');
+  $('#l-entrar').disabled = true; $('#l-msg').innerHTML = '';
+  try { await signInWithEmailAndPassword(auth, email, pass); }
+  catch (err) {
+    const c = err && err.code;
+    msgLogin('err', c === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos y vuelve a probar.'
+      : c === 'auth/network-request-failed' ? 'Sin conexión. Revisa la cobertura e inténtalo de nuevo.'
+      : 'Correo o contraseña incorrectos.');
+  } finally { $('#l-entrar').disabled = false; }
+});
+$('#l-olvido').onclick = async () => {
+  const email = $('#l-email').value.trim();
+  if (!email) return msgLogin('err', 'Escribe tu correo arriba y vuelve a pulsar.');
+  try { await sendPasswordResetEmail(auth, email); msgLogin('ok', 'Te hemos enviado un correo para cambiar la contraseña.'); }
+  catch (e) { msgLogin('err', 'No se pudo enviar el correo. Revisa la dirección.'); }
+};
+$('#salir').onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, (user) => {
+  if (unsub) { unsub(); unsub = null; }
+  if (!user) {
+    col = null; db = null; assets = null; uidActual = null; gastos = []; meses = {}; config = {}; cacheTk.clear();
+    $('#i-nombre').value = ''; $('#i-dep').value = '';
+    vistas('vista-login');
+    return;
+  }
+  uidActual = user.uid;
+  vistas('vista-app');
+  $('#nombre').textContent = user.email; nombreCuenta = '';
+  $('#estado').textContent = 'Conectando…';
+  assets = fotos(user.uid); downloads = descargas;
+  col = almacen(user.uid);
+  limpiar(); vista('nuevo'); render(); renderInf();
+  unsub = col.onSnapshot((snap) => {
+    db = true;
+    gastos = snap.docs.map((s) => ({ id: s.id, ...s.data() })).filter((g) => g.fecha && g.tipo);
+    meses = {}; config = {};
+    for (const s of snap.docs) { if (s.id === '_config') config = s.data(); else if (s.id.startsWith('_mes-')) meses[s.id.slice(5)] = s.data(); }
+    if (!$('#i-nombre').value) $('#i-nombre').value = config.nombre || '';
+    if (!$('#i-dep').value) $('#i-dep').value = config.departamento || '';
+    if (config.nombre) $('#nombre').textContent = config.nombre;
+    $('#estado').textContent = navigator.onLine ? 'Gastos guardados en la nube' : 'Sin conexión: se enviarán al volver';
+    if (!$('#v-inf').classList.contains('oculto')) renderInf();
+    render();
+  }, (e) => { console.error(e); $('#estado').textContent = 'Error al leer los gastos'; });
+});
+addEventListener('online', () => { if (col) $('#estado').textContent = 'Gastos guardados en la nube'; });
+addEventListener('offline', () => { if (col) $('#estado').textContent = 'Sin conexión: se enviarán al volver'; });

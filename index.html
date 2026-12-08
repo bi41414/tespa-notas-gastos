@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4DC0E8">
+<title>TESPA · Notas de gastos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TESPA Gastos">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section class="login oculto" id="vista-login">
+  <img src="icons/logo.png" alt="Tespa">
+  <h1>Notas de gastos</h1>
+  <form id="form-login" novalidate>
+    <label class="l" for="l-email">Usuario (correo)</label>
+    <input type="email" id="l-email" autocomplete="username" required>
+    <label class="l" for="l-pass">Contraseña</label>
+    <div class="pass"><input type="password" id="l-pass" autocomplete="current-password" required><button type="button" id="l-ver">Ver</button></div>
+    <button class="btn" type="submit" id="l-entrar">Entrar</button>
+    <button class="enlace" type="button" id="l-olvido">He olvidado mi contraseña</button>
+    <div id="l-msg" role="status"></div>
+  </form>
+</section>
+<div class="login" id="vista-carga"><img src="icons/logo.png" alt="Tespa"><p style="text-align:center;color:var(--mut)">Cargando…</p></div>
+
+<div class="wrap oculto" id="vista-app">
+<header>
+  <img alt="Tespa" src="icons/logo.png">
+  <div class="quien"><b id="nombre">Notas de gastos</b><br><span id="estado">Conectando…</span><br><button class="salir" id="salir">Cerrar sesión</button></div>
+</header>
+<nav role="tablist">
+  <button role="tab" id="tab-nuevo" aria-selected="true">Nuevo gasto</button>
+  <button role="tab" id="tab-lista" aria-selected="false">Mis gastos</button>
+  <button role="tab" id="tab-inf" aria-selected="false">Informes</button>
+</nav>
+
+<section id="v-nuevo">
+  <form id="form" novalidate>
+    <h1 id="f-titulo">Registrar gasto</h1>
+    <label class="l">Tipo de gasto</label>
+    <div class="seg" id="tipo">
+      <button type="button" data-v="Operativo" aria-pressed="true">Operativo</button>
+      <button type="button" data-v="Viaje" aria-pressed="false">Viaje</button>
+    </div>
+    <div class="fila">
+      <div><label class="l" for="fecha">Fecha</label><input type="date" id="fecha" required></div>
+      <div id="pais-box" class="oculto"><label class="l" for="pais">Lugar (país)</label><input id="pais" list="paises" autocomplete="off" placeholder="Ej. Panamá"></div>
+    </div>
+    <label class="l" id="cat-lbl">Categoría</label>
+    <div class="chips" id="cat"></div>
+    <div class="fila t3">
+      <div><label class="l" for="importe">Importe</label><input id="importe" inputmode="decimal" placeholder="0,00" autocomplete="off"></div>
+      <div><label class="l" for="divisa">Divisa</label><select id="divisa"></select></div>
+    </div>
+    <label class="l" for="coment">Comentarios (opcional)</label>
+    <textarea id="coment" rows="3" maxlength="500" placeholder="Ej. comida con cliente, motivo del viaje…"></textarea>
+    <div id="f-msg"></div>
+    <button class="btn" id="guardar" type="submit">Guardar y añadir ticket</button>
+    <button class="btn sec oculto" id="cancelar" type="button">Cancelar edición</button>
+  </form>
+
+  <div id="paso-foto" class="oculto">
+    <h1>Foto del ticket</h1>
+    <div class="card"><div class="top"><div><div class="tit" id="pf-tit"></div><div class="sub" id="pf-sub"></div></div><div class="imp" id="pf-imp"></div></div></div>
+    <div class="foto">
+      <div>Haz una foto del ticket o elige una imagen.</div>
+      <input type="file" id="archivo" accept="image/*" capture="environment" style="margin-top:12px;background:none;border:0">
+      <img id="pf-prev" class="oculto" alt="Vista previa del ticket">
+    </div>
+    <div id="pf-msg"></div>
+    <button class="btn" id="pf-subir" disabled>Asignar como comprobante</button>
+    <button class="btn sec" id="pf-nada">Este gasto no tiene ticket</button>
+    <button class="btn sec" id="pf-luego">Añadirlo más tarde</button>
+  </div>
+</section>
+
+<section id="v-hecho" class="oculto">
+  <div class="aviso ok" id="h-txt" style="font-size:15px"></div>
+  <div class="card"><div class="top"><div><div class="tit" id="h-tit"></div><div class="sub" id="h-sub"></div></div><div class="imp" id="h-imp"></div></div></div>
+  <button class="btn" id="h-otro">+ Registrar otro gasto</button>
+  <button class="btn sec" id="h-corregir">Corregir este gasto</button>
+  <button class="btn sec" id="h-lista">Ver mis gastos</button>
+</section>
+
+<section id="v-inf" class="oculto">
+  <div class="mesnav">
+    <button id="im-ant">‹ Mes anterior</button>
+    <input type="month" id="im" aria-label="Mes del informe">
+    <button id="im-sig">Mes siguiente ›</button>
+  </div>
+  <div class="resumen" id="i-res"></div>
+  <div class="totales" id="i-tot"></div>
+  <div class="card">
+    <div class="top"><div class="tit">Datos del informe</div><span class="pill" id="i-estado"></span></div>
+    <div class="fila">
+      <div><label class="l" for="i-nombre">Nombre del empleado</label><input id="i-nombre" autocomplete="name"></div>
+      <div><label class="l" for="i-dep">Departamento</label><input id="i-dep" placeholder="Opcional"></div>
+    </div>
+    <div class="fila">
+      <div><label class="l" for="i-ant">Anticipo recibido (EUR)</label><input id="i-ant" inputmode="decimal" placeholder="0,00"></div>
+      <div><label class="l" for="i-fuente">Origen de las tasas</label><input id="i-fuente" placeholder="Ej. tasa media del mes"></div>
+    </div>
+    <div id="i-tasas"></div>
+  </div>
+  <div id="i-avisos"></div>
+  <div class="fila">
+    <button class="btn" id="i-pdf">Descargar PDF</button>
+    <button class="btn" id="i-xls">Descargar Excel</button>
+  </div>
+  <button class="btn sec" id="i-cerrar">Cerrar mes</button>
+  <div id="i-msg"></div>
+</section>
+
+<section id="v-lista" class="oculto">
+  <div class="mesnav">
+    <button id="mes-ant">‹ Mes anterior</button>
+    <input type="month" id="mes" aria-label="Mes">
+    <button id="mes-sig">Mes siguiente ›</button>
+  </div>
+  <div class="resumen" id="resumen"></div>
+  <div class="totales" id="totales"></div>
+  <div class="filtros chips" id="filtro">
+    <button data-v="" aria-pressed="true">Todos</button>
+    <button data-v="Operativo" aria-pressed="false">Operativos</button>
+    <button data-v="Viaje" aria-pressed="false">Viaje</button>
+    <button data-v="sin" aria-pressed="false">Pendientes de ticket</button>
+  </div>
+  <div id="lista"></div>
+</section>
+</div>
+
+<datalist id="paises"></datalist>
+<div id="visor" class="oculto"><img alt="Ticket"><button class="btn sec" style="width:auto;margin:0">Cerrar</button></div>
+<dialog id="dlg"><p id="dlg-txt" style="margin-top:0"></p>
+  <div class="fila"><button class="btn sec" id="dlg-no" style="margin:0">Cancelar</button><button class="btn" id="dlg-si" style="margin:0;background:var(--rojo)">Eliminar</button></div>
+</dialog>
+
+<script src="informes.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

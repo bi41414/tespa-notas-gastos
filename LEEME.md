@@ -1,0 +1,66 @@
+# TESPA · Notas de gastos: puesta en marcha
+
+App web personal para registrar gastos de trabajo (operativos y de viaje) con la foto del ticket, y generar cada mes el informe para la compañía en PDF y Excel. Se instala en el móvil con su icono y se entra con usuario (correo) y contraseña.
+
+Funciona igual que la app de control horario: Firebase (plan gratuito Spark, sin tarjeta) para el acceso y los datos, y GitHub Pages para publicarla. Las fotos de los tickets se guardan comprimidas dentro de la base de datos, así que no hace falta Firebase Storage (que exige tarjeta).
+
+## Qué tienes que hacer tú (unos 15 minutos)
+
+Todo se hace con tu cuenta de Google en https://console.firebase.google.com
+
+1. **Crear el proyecto.** "Crear un proyecto" con el nombre `tespa-notas-gastos`. Puedes desactivar Google Analytics. Si Firebase le pone otro ID (por ejemplo `tespa-notas-gastos-1a2b3`), dímelo.
+2. **Activar el acceso con correo.** Compilación > Authentication > Comenzar > Correo electrónico/contraseña > Habilitar > Guardar.
+3. **Crear tu usuario.** Authentication > Usuarios > Agregar usuario: tu correo y la contraseña que quieras usar en la app. No hay registro público: solo entra quien des de alta aquí.
+4. **Crear la base de datos.** Compilación > Firestore Database > Crear base de datos. Edición Standard, modo **producción**. Ubicación: la que te sugiera o `europe-southwest1 (Madrid)`, como la de fichajes.
+5. **Poner las reglas de seguridad.** Firestore Database > pestaña Reglas, borra lo que hay, pega el contenido de `firestore.rules` y pulsa Publicar.
+6. **Registrar la app web.** Rueda dentada > Configuración del proyecto > Tus apps > icono `</>`. Nombre: `TESPA Gastos`. No marques Firebase Hosting. Copia el bloque `firebaseConfig` y envíamelo (no es secreto).
+
+## Qué hago yo después
+
+- Pongo tu configuración en `firebase-config.js` y la publico en GitHub Pages.
+- Te digo qué dominio añadir en Authentication > Configuración > Dominios autorizados (`bi41414.github.io`).
+- Te paso el enlace para instalarla.
+
+## Instalar en el móvil
+
+- **Android (Chrome):** abrir el enlace > menú ⋮ > "Instalar aplicación" o "Añadir a pantalla de inicio".
+- **iPhone (Safari):** abrir el enlace > botón Compartir > "Añadir a pantalla de inicio".
+- Aparece el icono **TESPA Gastos**. La sesión queda abierta hasta que pulses "Cerrar sesión".
+- Sin cobertura se pueden seguir registrando gastos: se envían solos al volver la conexión.
+
+## Cómo se usa
+
+- **Nuevo gasto:** Operativo (comida, combustible, compra material, otros) o Viaje (comida/cena, taxis, tiquetes, otros, con país). Fecha, importe, divisa y comentarios. Al guardar pide la foto del ticket; se puede añadir más tarde o marcar "no tiene ticket". Después: "+ Registrar otro gasto" o "Corregir este gasto".
+- **Mis gastos:** los gastos de cada mes, con totales por divisa y filtro de pendientes de ticket.
+- **Informes:** tasas de cambio a euros, anticipo, descarga del PDF (con los tickets en anexo) y del Excel, y cierre del mes. Un mes cerrado no se puede modificar (también lo impiden las reglas de seguridad); se puede reabrir.
+- En el móvil, al descargar se abre el menú Compartir: puedes guardarlo en Archivos o enviarlo por correo directamente.
+
+## Copia de seguridad diaria en Google Drive
+
+Una sola vez, desde el ordenador y con la misma cuenta de Google de Firebase:
+
+1. Abre https://script.google.com y pulsa **Nuevo proyecto**. Ponle de nombre `TESPA gastos copia de seguridad`.
+2. Borra el contenido de `Código.gs` y pega el de `copia-seguridad/Codigo.gs`. Si el ID del proyecto de Firebase no es `tespa-notas-gastos`, cámbialo en la línea `const PROYECTO`.
+3. Rueda dentada **Configuración del proyecto** > marca **Mostrar el archivo de manifiesto "appsscript.json"**. Vuelve al editor, abre `appsscript.json` y sustituye su contenido por el de `copia-seguridad/appsscript.json`.
+4. Arriba, en el desplegable de funciones, elige **instalar** y pulsa **Ejecutar**. Acepta los permisos (Google avisará de que la app no está verificada: es tu propio script; pulsa "Configuración avanzada" > "Ir a…").
+5. Listo: en la carpeta **TESPA Notas de gastos** de tu Drive aparece "Copia de seguridad", con la hoja **Copia de seguridad gastos** (una pestaña por mes) y las fotos de los tickets. Se actualiza cada noche a las 3:00 (hora de Bogotá).
+
+## Archivos
+
+| Archivo | Para qué sirve |
+| --- | --- |
+| `index.html`, `styles.css`, `app.js` | La app |
+| `informes.js` | Generación del informe en PDF y Excel |
+| `firebase-config.js` | Datos de tu proyecto de Firebase (pendiente) |
+| `firestore.rules` | Reglas de seguridad: cada uno solo ve lo suyo; un mes cerrado no se toca |
+| `manifest.webmanifest`, `sw.js`, `icons/` | Instalación en el móvil con el icono TESPA Gastos |
+| `vendor/` | jsPDF, jsPDF-AutoTable y ExcelJS (licencia MIT) |
+| `copia-seguridad/` | Script de Google Apps Script para la copia diaria en Drive |
+| `pruebas/` | Pruebas de las reglas (`npx firebase emulators:exec --only firestore --project demo-gastos "node pruebas/reglas.test.mjs"`) |
+
+## Cómo se guardan los datos
+
+- `usuarios/{uid}`: nombre y departamento para el informe.
+- `usuarios/{uid}/gastos/{id}`: `tipo`, `fecha`, `categoria`, `importe`, `divisa`, `pais`, `comentario`, `ticket` (id de la foto), `sinTicket`, `creado`.
+- `usuarios/{uid}/tickets/{id}`: foto del ticket (`img`, JPEG comprimido de menos de 1 MB).
+- `usuarios/{uid}/meses/{AAAA-MM}`: `tasas` a euros, `fuente`, `anticipo`, `cerrado`, `fechaCierre`.
