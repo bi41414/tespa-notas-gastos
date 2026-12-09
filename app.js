@@ -616,6 +616,7 @@ $("#p-cambiar").onclick = async () => {
 };
 $("#tab-perfil").onclick = () => { vista("perfil"); pintarPerfil(); };
 $("#tab-ayuda").onclick = () => { vista("ayuda"); window.scrollTo(0, 0); };
+$("#v-ayuda").addEventListener("click", e => { const im = e.target.closest(".caps img"); if (im) { $("#visor img").src = im.src; $("#visor").classList.remove("oculto"); } });
 
 
 $("#i-cerrar").onclick = async () => {
