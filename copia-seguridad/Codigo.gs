@@ -16,6 +16,9 @@ const CARPETA_ID = '1DrtYTLyEazwy3CdtFPGlVBiHlwyWPT1c'; // carpeta "TESPA Notas 
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROYECTO + '/databases/(default)/documents';
 const ZONA = 'America/Bogota';
 const API_KEY = 'AIzaSyDTptjo-ISQvlas_IIAQvg61ViGrxnpVHo'; // clave web pública de Firebase (la misma de firebase-config.js)
+// A qué direcciones pueden enviar su informe las demás personas de la app (tú puedes enviarlo a cualquiera).
+// Direcciones completas o dominios que empiezan por @, por ejemplo: ['administracion@tespa.com', '@tespa.com']
+const DESTINOS_PERMITIDOS = [];
 
 function instalar() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -152,38 +155,70 @@ function hoja_() {
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
-    const uid = verificar_(d.token);
-    const nombre = String(d.nombre || '').replace(/[^\w.\- ]/g, '_').slice(0, 80);
-    if (!/^Nota-gastos-\d{4}-\d{2}(-borrador)?\.(pdf|xlsx)$/.test(nombre)) throw new Error('nombre no válido');
-    const mime = nombre.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    const dir = subcarpeta_(subcarpeta_(carpeta_(), 'Informes'), nombre.slice(12, 16));
-    // Se sustituye la versión anterior del mismo informe; si el mes ya está cerrado, se quita el borrador.
-    [nombre, nombre.replace('.', '-borrador.')].forEach(function (n) {
-      if (n === nombre || !/-borrador/.test(nombre)) {
-        const it = dir.getFilesByName(n);
-        while (it.hasNext()) it.next().setTrashed(true);
-      }
-    });
-    const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(d.b64), mime, nombre));
-    return json_({ ok: true, url: f.getUrl(), carpeta: dir.getUrl(), uid: uid });
+    const u = verificar_(d.token, d.accion !== 'correo');
+    if (d.accion === 'correo') return json_(enviarCorreo_(d, u));
+    if (!u.dueno) throw new Error('usuario no autorizado');
+    const uid = u.uid;
+    const r = guardarInforme_(d.nombre, d.b64);
+    return json_({ ok: true, url: r.file.getUrl(), carpeta: r.dir.getUrl(), uid: uid });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   }
 }
+// Guarda un informe en "Informes/AAAA". Sustituye la versión anterior; si el mes ya está cerrado, quita el borrador.
+function guardarInforme_(nombreIn, b64) {
+  const nombre = String(nombreIn || '').replace(/[^\w.\- ]/g, '_').slice(0, 80);
+  if (!/^Nota-gastos-\d{4}-\d{2}(-borrador)?\.(pdf|xlsx)$/.test(nombre)) throw new Error('nombre no válido');
+  const mime = nombre.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const dir = subcarpeta_(subcarpeta_(carpeta_(), 'Informes'), nombre.slice(12, 16));
+  [nombre, nombre.replace('.', '-borrador.')].forEach(function (n) {
+    if (n === nombre || !/-borrador/.test(nombre)) {
+      const it = dir.getFilesByName(n);
+      while (it.hasNext()) it.next().setTrashed(true);
+    }
+  });
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, nombre);
+  return { file: dir.createFile(blob), dir: dir, blob: blob };
+}
+// Envía el informe por correo desde tu Gmail, con el PDF y el Excel adjuntos (y los guarda en Drive).
+// Tus informes se guardan también en tu Drive; los de otras personas solo se envían (con copia a su correo y
+// "responder a" su correo), y únicamente a las direcciones de DESTINOS_PERMITIDOS.
+function enviarCorreo_(d, u) {
+  const valido = function (x) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x); };
+  const para = String(d.para || '').split(/[,;]/).map(function (x) { return x.trim().toLowerCase(); }).filter(String);
+  if (!para.length || para.length > 5 || !para.every(valido)) throw new Error('correo de destino no válido');
+  if (!u.dueno) {
+    const ok = para.every(function (x) {
+      return DESTINOS_PERMITIDOS.some(function (p) { p = p.toLowerCase(); return p.charAt(0) === '@' ? x.slice(-p.length) === p : x === p; });
+    });
+    if (!ok) throw new Error('destino no permitido');
+  }
+  const archivos = (d.archivos || []).slice(0, 2).map(function (a) {
+    if (u.dueno) return guardarInforme_(a.nombre, a.b64);
+    const nombre = String(a.nombre || '');
+    if (!/^Nota-gastos-\d{4}-\d{2}(-borrador)?\.(pdf|xlsx)$/.test(nombre)) throw new Error('nombre no válido');
+    return { blob: Utilities.newBlob(Utilities.base64Decode(a.b64), nombre.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', nombre) };
+  });
+  if (!archivos.length) throw new Error('sin archivos');
+  const opciones = { name: (String(d.remitente || '').slice(0, 60) + ' · Notas de gastos').replace(/^ · /, ''), attachments: archivos.map(function (a) { return a.blob; }) };
+  if (u.email && valido(u.email)) { opciones.cc = u.email; opciones.replyTo = u.email; }
+  MailApp.sendEmail(para.join(','), String(d.asunto || 'Nota de gastos').slice(0, 200), String(d.cuerpo || '').slice(0, 5000), opciones);
+  return { ok: true, enviado: para.join(', '), copia: opciones.cc || '', carpeta: u.dueno ? archivos[0].dir.getUrl() : '' };
+}
 function doGet() { return json_({ ok: true, app: 'TESPA Notas de gastos' }); }
-function verificar_(token) {
+function verificar_(token, registrar) {
   if (!token) throw new Error('sin sesión');
   const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, {
     method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('sesión no válida');
-  const uid = (JSON.parse(r.getContentText()).users || [{}])[0].localId;
+  const usr = (JSON.parse(r.getContentText()).users || [{}])[0];
+  const uid = usr.localId;
   if (!uid) throw new Error('sesión no válida');
-  // El primer usuario que envía un informe queda registrado; después solo se aceptan sus envíos.
-  // Para cambiarlo: Configuración del proyecto > Propiedades del script > borra UID_APP.
+  // Tú (el dueño) eres el usuario de la app que guarda el primer informe en Drive desde Informes > "Copia de los
+  // informes en Google Drive". Queda en las propiedades del script (UID_APP); para cambiarlo, borra UID_APP.
   const props = PropertiesService.getScriptProperties();
-  const dueno = props.getProperty('UID_APP');
-  if (!dueno) props.setProperty('UID_APP', uid);
-  else if (dueno !== uid) throw new Error('usuario no autorizado');
-  return uid;
+  let dueno = props.getProperty('UID_APP');
+  if (!dueno && registrar) { props.setProperty('UID_APP', uid); dueno = uid; }
+  return { uid: uid, email: usr.email || '', dueno: !!dueno && dueno === uid };
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

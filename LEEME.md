@@ -57,6 +57,14 @@ Una sola vez, desde el ordenador y con la misma cuenta de Google de Firebase:
 4. Arriba, en el desplegable de funciones, elige **instalar** y pulsa **Ejecutar**. Acepta los permisos (Google avisará de que la app no está verificada: es tu propio script; pulsa "Configuración avanzada" > "Ir a…").
 5. Listo: en la carpeta **TESPA Notas de gastos** de tu Drive aparece "Copia de seguridad", con la hoja **Copia de seguridad gastos** (una pestaña por mes) y las fotos de los tickets. Se actualiza cada noche a las 3:00 (hora de Bogotá).
 
+### Enviar el informe por correo
+
+En **Informes**, escribe el correo de la compañía y pulsa **Enviar por correo (PDF y Excel)**.
+
+- Si el script está publicado como aplicación web (siguiente apartado), el correo sale solo, desde la cuenta de Gmail del dueño del script, con el PDF y el Excel adjuntos, copia al usuario y "responder a" su correo.
+- Las demás personas de la app pueden usar el mismo envío si la URL del script está en `firebase-config.js` (`export const scriptUrl = '...'`), pero solo hacia las direcciones de `DESTINOS_PERMITIDOS` en `Codigo.gs`. Así nadie puede usar tu Gmail para escribir a otras direcciones.
+- Sin script, la app abre el correo del móvil (menú Compartir) con los dos archivos, o en el ordenador los descarga y abre un correo nuevo para adjuntarlos.
+
 ### Guardar los informes en Drive al generarlos
 
 Con el mismo script (después de los pasos anteriores):

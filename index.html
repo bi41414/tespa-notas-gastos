@@ -137,6 +137,8 @@
       <div><label class="l" for="i-ant">Anticipo recibido (EUR)</label><input id="i-ant" inputmode="decimal" placeholder="0,00"></div>
     </div>
     <div id="i-tasas"></div>
+    <label class="l" for="i-para">Enviar el informe a (correo de la compañía)</label>
+    <input id="i-para" type="email" placeholder="administracion@empresa.com" autocomplete="off">
     <div id="i-drive-box" class="oculto">
       <label class="l" for="i-drive">Copia de los informes en Google Drive</label>
       <input id="i-drive" placeholder="Pega aquí la URL de la aplicación web de Apps Script" autocomplete="off" spellcheck="false">
@@ -147,6 +149,7 @@
   <div class="fila">
     <button class="btn" id="i-pdf">Descargar PDF</button>
     <button class="btn" id="i-xls">Descargar Excel</button>
+    <button class="btn sec" id="i-correo">Enviar por correo (PDF y Excel)</button>
   </div>
   <button class="btn sec" id="i-cerrar">Cerrar mes</button>
   <div id="i-msg"></div>

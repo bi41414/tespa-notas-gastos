@@ -8,7 +8,10 @@ import {
   initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, setDoc, updateDoc, deleteDoc, getDoc, onSnapshot,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js';
+import * as ajustes from './firebase-config.js';
+const { firebaseConfig } = ajustes;
+// URL de la aplicación web de Apps Script para enviar informes por correo (opcional, la misma para todos).
+window.SCRIPT_URL = ajustes.scriptUrl || '';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -124,6 +127,21 @@ const descargas = {
 
 
 // Copia del informe en Google Drive, a través de la aplicación web de Apps Script (copia-seguridad/Codigo.gs).
+const aB64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+// Envío del informe por correo desde el Gmail del dueño del script (con los archivos adjuntos).
+window.enviarScript = async (url, datos) => {
+  if (!auth.currentUser) throw new Error('sin sesión');
+  const token = await auth.currentUser.getIdToken();
+  const archivos = [];
+  for (const a of datos.archivos) archivos.push({ nombre: a.nombre, b64: await aB64(a.blob) });
+  let res;
+  try { res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...datos, archivos, token }) }); }
+  catch (e) { throw new Error('sin conexión con Google'); }
+  let j = null; try { j = await res.json(); } catch (e) {}
+  if (!j) throw new Error('respuesta no válida del script');
+  if (!j.ok) throw new Error(j.error === 'usuario no autorizado' ? 'el envío desde Gmail solo está disponible para el dueño del script' : (j.error || 'error'));
+  return j;
+};
 window.subirDrive = async (url, nombre, blob) => {
   if (!auth.currentUser) throw new Error('sin sesión');
   const token = await auth.currentUser.getIdToken();
@@ -505,6 +523,7 @@ function renderInf() {
   }
   $("#i-drive-box").classList.toggle("oculto", !window.subirDrive);
   if (document.activeElement !== $("#i-drive")) $("#i-drive").value = config.driveUrl || "";
+  if (document.activeElement !== $("#i-para")) $("#i-para").value = config.correoInforme || "";
   if (document.activeElement !== $("#i-ant")) $("#i-ant").value = dm.anticipo ? fmt(dm.anticipo) : "";
   $("#i-ant").disabled = dm.cerrado;
   const np = nombreCompleto() || nombreCuenta;
@@ -524,7 +543,7 @@ function renderInf() {
   if (!dm.cerrado && delMes.length && !faltan.length) av.push(["info", "Puedes descargar el informe como borrador antes de cerrar el mes."]);
   $("#i-avisos").innerHTML = av.map(([c, t]) => `<div class="aviso ${c}">${esc(t)}</div>`).join("");
   const listo = delMes.length && !faltan.length && col;
-  $("#i-pdf").disabled = $("#i-xls").disabled = !listo || !downloads;
+  $("#i-pdf").disabled = $("#i-xls").disabled = $("#i-correo").disabled = !listo || !downloads;
   $("#i-cerrar").textContent = dm.cerrado ? "Reabrir mes" : "Cerrar mes";
   $("#i-cerrar").disabled = !col || (!dm.cerrado && (!listo || pend > 0));
 }
@@ -633,21 +652,25 @@ async function datosInforme(conImagenes) {
           numero: `NG-${mes}`, mes: m, anio: y, cierre: dm.cerrado ? dm.fechaCierre : "", generado: hoy(), base: BASE,
           tasas: dm.tasas, fuente: "", anticipo: dm.anticipo, gastos: gs, logo: await logoPDF(), logoW: 600, logoH: 351};
 }
+async function generar(tipo) {
+  let data;
+  if (tipo === "pdf") {
+    await cargar("vendor/jspdf.umd.min.js"); await cargar("vendor/jspdf.plugin.autotable.min.js");
+    data = INF.pdf(await datosInforme(true));
+  } else {
+    await cargar("vendor/exceljs.min.js");
+    data = await INF.excel(await datosInforme(false));
+  }
+  const borr = datosMes(imes()).cerrado ? "" : "-borrador";
+  const nombre = `Nota-gastos-${imes()}${borr}.${tipo === "pdf" ? "pdf" : "xlsx"}`;
+  const mime = tipo === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  return {data, borr, nombre, mime};
+}
 async function descargar(tipo) {
   const btn = tipo === "pdf" ? $("#i-pdf") : $("#i-xls"), txt = btn.textContent;
   btn.disabled = true; btn.textContent = "Generando…"; $("#i-msg").innerHTML = "";
   try {
-    let data;
-    if (tipo === "pdf") {
-      await cargar("vendor/jspdf.umd.min.js"); await cargar("vendor/jspdf.plugin.autotable.min.js");
-      data = INF.pdf(await datosInforme(true));
-    } else {
-      await cargar("vendor/exceljs.min.js");
-      data = await INF.excel(await datosInforme(false));
-    }
-    const borr = datosMes(imes()).cerrado ? "" : "-borrador";
-    const nombre = `Nota-gastos-${imes()}${borr}.${tipo === "pdf" ? "pdf" : "xlsx"}`;
-    const mime = tipo === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const {data, borr, nombre, mime} = await generar(tipo);
     const url = URL.createObjectURL(new Blob([data], {type: mime}));
     const aviso = tipo === "pdf" ? (fallos ? `PDF listo, pero ${fallos} ${fallos === 1 ? "ticket no se pudo incluir" : "tickets no se pudieron incluir"} en el anexo.` : "PDF listo.") : "Excel listo.";
     // Botones con su propio toque: en el móvil el menú Compartir necesita que el usuario pulse justo antes.
@@ -680,6 +703,61 @@ async function descargar(tipo) {
   } finally { btn.textContent = txt; const m = $("#i-msg").innerHTML; renderInf(); if (m && !$("#i-msg").innerHTML) $("#i-msg").innerHTML = m; }
 }
 $("#i-pdf").onclick = () => descargar("pdf");
+$("#i-para").addEventListener("change", () => {
+  const v = $("#i-para").value.trim();
+  if (v && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)) return msg("#i-msg", "err", "El correo de destino no parece válido.");
+  config.correoInforme = v;
+  if (col) col.doc("_config").set({...config, correoInforme: v}).catch(() => {});
+});
+// Enviar el informe por correo: desde tu Gmail con el script de Drive si está configurado; si no, con la app de correo del móvil.
+async function enviarCorreo() {
+  const para = ($("#i-para").value || config.correoInforme || "").trim();
+  if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(para)) { msg("#i-msg", "err", "Escribe arriba el correo al que quieres enviar el informe."); $("#i-para").focus(); return; }
+  const btn = $("#i-correo"), txt = btn.textContent;
+  btn.disabled = true; btn.textContent = "Preparando PDF y Excel…"; $("#i-msg").innerHTML = "";
+  try {
+    const fs2 = [await generar("pdf"), await generar("xlsx")];
+    const mes = imes(), [y, m] = mes.split("-").map(Number), dm = datosMes(mes), per = `${MESES[m-1]} de ${y}`;
+    const quien = nombreCompleto() || nombreCuenta || "";
+    let tot = 0; for (const g of gastos) if (g.fecha.startsWith(mes)) tot += eurDe(g) || 0;
+    const asunto = `Nota de gastos ${per}${quien ? " · " + quien : ""}${fs2[0].borr ? " (borrador)" : ""}`;
+    const cuerpo = `Hola:\n\nAdjunto la nota de gastos de ${per} en PDF y Excel${fs2[0].borr ? ". Es un borrador: el mes aún no está cerrado" : ""}.\n\nTotal de gastos: ${fmt(tot)} EUR\nAnticipo recibido: ${fmt(dm.anticipo || 0)} EUR\nTotal a reembolsar: ${fmt(tot - (dm.anticipo || 0))} EUR\n\nUn saludo,\n${quien}`;
+    const files = fs2.map(f => new File([f.data], f.nombre, {type: f.mime}));
+    const url = config.driveUrl || window.SCRIPT_URL || "";
+    let fallo = "";
+    if (window.enviarScript && url) {
+      if (!confirm(`¿Enviar el informe de ${per} (PDF y Excel) a ${para}? Te llegará una copia a tu correo.`)) { $("#i-msg").innerHTML = ""; return; }
+      btn.textContent = "Enviando…";
+      try {
+        const r = await window.enviarScript(url, {accion: "correo", para, remitente: quien, asunto, cuerpo, archivos: fs2.map(f => ({nombre: f.nombre, blob: new Blob([f.data], {type: f.mime})}))});
+        $("#i-msg").innerHTML = `<div class="aviso ok">Informe enviado a ${esc(r.enviado || para)}${r.copia ? " (con copia a " + esc(r.copia) + ")" : ""}.${r.carpeta ? ` También está guardado en <a href="${esc(r.carpeta)}" target="_blank" rel="noopener">Drive</a>.` : ""}</div>`;
+        $("#i-msg").scrollIntoView({block: "center", behavior: "smooth"});
+        return;
+      } catch (e) {
+        console.error(e);
+        fallo = (e && e.message === "destino no permitido" ? `La app solo puede enviar informes a las direcciones de la compañía, y ${para} no está entre ellas.` : "No se pudo enviar automáticamente (" + ((e && e.message) || "error") + ").") + " Envíalo con tu correo: ";
+      }
+    }
+    if (navigator.canShare && navigator.canShare({files})) {
+      // El menú Compartir necesita un toque reciente: se abre con un botón.
+      $("#i-msg").innerHTML = `<div class="aviso ${fallo ? "err" : "info"}">${esc(fallo)}PDF y Excel listos. Pulsa el botón, elige tu app de correo y escribe como destinatario <b>${esc(para)}</b>.</div>
+        <button class="btn" id="i-compartir" style="margin-top:8px">Abrir el correo con los archivos</button>`;
+      $("#i-compartir").onclick = async () => {
+        try { if (navigator.clipboard) navigator.clipboard.writeText(para).catch(() => {}); await navigator.share({files, title: asunto, text: cuerpo}); }
+        catch (e) { if (!(e && e.name === "AbortError")) msg("#i-msg", "err", "No se pudo abrir el correo."); }
+      };
+    } else {
+      for (const f of files) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+      location.href = `mailto:${encodeURIComponent(para)}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
+      $("#i-msg").innerHTML = `<div class="aviso ${fallo ? "err" : "info"}">${esc(fallo)}Se han descargado el PDF y el Excel y se ha abierto tu correo. Adjunta los dos archivos antes de enviarlo.</div>`;
+    }
+    $("#i-msg").scrollIntoView({block: "center", behavior: "smooth"});
+  } catch (e) {
+    console.error(e);
+    msg("#i-msg", "err", "No se pudo enviar el informe: " + ((e && e.message) || "error") + ".");
+  } finally { btn.textContent = txt; const mm = $("#i-msg").innerHTML; renderInf(); if (mm && !$("#i-msg").innerHTML) $("#i-msg").innerHTML = mm; }
+}
+$("#i-correo").onclick = enviarCorreo;
 $("#i-xls").onclick = () => descargar("xlsx");
 renderInf();
 
