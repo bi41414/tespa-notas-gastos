@@ -1,6 +1,6 @@
 // Guarda la app para que abra rápido y sin conexión. Siempre intenta la red primero para tener la última versión.
 // Los gastos registrados sin conexión los guarda Firebase en el móvil y los envía al volver la cobertura.
-const CACHE = 'tespa-gastos-v12';
+const CACHE = 'tespa-gastos-v13';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'informes.js', 'firebase-config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-512.png', 'icons/logo.png', 'icons/logo-pdf.png',
   'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/exceljs.min.js'];

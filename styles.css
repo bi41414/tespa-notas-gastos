@@ -19,7 +19,18 @@ header img{height:40px;display:block}
 .quien{text-align:right;font-size:13px;color:var(--mut)}.quien b{color:var(--ink);font-weight:500}
 nav{display:flex;border-bottom:1px solid var(--linea);margin-bottom:18px}
 nav button{flex:1;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:12px 6px;font:500 14px Inter,sans-serif;color:var(--ink);cursor:pointer;min-height:44px}
-nav[role=tablist] button{white-space:nowrap;padding-left:2px;padding-right:2px}@media(max-width:380px){nav[role=tablist] button{font-size:13px}}
+nav[role=tablist] button{white-space:nowrap;padding-left:2px;padding-right:2px}@media(max-width:440px){nav[role=tablist] button{font-size:13px}.tab-larga{display:none}}@media(max-width:360px){nav[role=tablist] button{font-size:12px}}
+.ay-intro{color:var(--mut);font-size:14px;margin:0 0 14px}
+details.ay{border:1px solid var(--linea);border-left:4px solid var(--azul);border-radius:8px;padding:0 14px;margin-bottom:10px;background:#fff}
+details.ay summary{cursor:pointer;font-weight:600;padding:13px 0;list-style:none;min-height:44px;box-sizing:border-box}
+details.ay summary::-webkit-details-marker{display:none}
+details.ay summary::after{content:"+";float:right;color:var(--azul-d);font-weight:700}
+details.ay[open] summary::after{content:"−"}
+details.ay ol,details.ay ul{margin:0 0 12px;padding-left:20px;font-size:15px;line-height:1.5}
+details.ay li{margin-bottom:6px}
+details.ay p{font-size:14px;color:var(--mut);margin:0 0 12px}
+details.ay dt{font-weight:600;font-size:15px;margin-top:8px}
+details.ay dd{margin:2px 0 8px;font-size:15px;line-height:1.5}
 nav button[aria-selected=true]{color:var(--azul-d);border-color:var(--azul);font-weight:600}
 h1{font-size:22px;line-height:1.2;margin:4px 0 14px}
 label.l{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}

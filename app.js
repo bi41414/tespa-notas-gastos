@@ -305,6 +305,8 @@ function vista(v) {
   $("#v-inf").classList.toggle("oculto", v !== "inf");
   $("#tab-perfil").setAttribute("aria-selected", v === "perfil");
   $("#v-perfil").classList.toggle("oculto", v !== "perfil");
+  $("#tab-ayuda").setAttribute("aria-selected", v === "ayuda");
+  $("#v-ayuda").classList.toggle("oculto", v !== "ayuda");
   if (v === "lista") render();
   if (v === "inf") renderInf();
 }
@@ -613,6 +615,7 @@ $("#p-cambiar").onclick = async () => {
   } finally { $("#p-cambiar").disabled = false; }
 };
 $("#tab-perfil").onclick = () => { vista("perfil"); pintarPerfil(); };
+$("#tab-ayuda").onclick = () => { vista("ayuda"); window.scrollTo(0, 0); };
 
 
 $("#i-cerrar").onclick = async () => {
