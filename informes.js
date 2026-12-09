@@ -70,8 +70,9 @@ const INF = (() => {
     y += 10;
     // Datos generales
     const datos = [["Empleado", inf.empleado, "Nº de informe", inf.numero], ["Empresa", inf.empresa, "Moneda de reembolso", base],
-                   ["Departamento", inf.departamento || "—", "Fecha de cierre", inf.cierre ? fF(inf.cierre) : "Mes abierto (borrador)"]];
-    doc.setFillColor(...GRIS_FONDO); doc.rect(L, y, W, 21, "F");
+                   ["Departamento", [inf.departamento, inf.cargo].filter(Boolean).join(" · ") || "—", "Fecha de cierre", inf.cierre ? fF(inf.cierre) : "Mes abierto (borrador)"],
+                   ["Documento", inf.documento || "—", "Cuenta de reembolso", inf.iban || "—"]];
+    doc.setFillColor(...GRIS_FONDO); doc.rect(L, y, W, 27, "F");
     datos.forEach((f, i) => {
       const yy = y + 5.5 + i * 6.2;
       [[f[0], L + 3, false], [f[1], L + 31, true], [f[2], L + 90, false], [f[3], L + 126, true]].forEach(([t, x, b]) => {
@@ -79,7 +80,7 @@ const INF = (() => {
         doc.text(String(t), x, yy, {maxWidth: b ? 56 : 34});
       });
     });
-    y += 26;
+    y += 32;
     // Tarjetas
     const cw = (W - 6) / 3;
     const tarj = [["Gastos operativos", P.totOp, `${P.ops.length} gastos`, false], ["Gastos de viaje", P.totVi, `${P.via.length} gastos`, false],
@@ -179,7 +180,8 @@ const INF = (() => {
 
     const ws = wb.addWorksheet("Resumen");
     cab(ws, "Nota de gastos");
-    const datos = [["Empleado", inf.empleado], ["Empresa", inf.empresa], ["Departamento", inf.departamento || "—"], ["Periodo", per],
+    const datos = [["Empleado", inf.empleado], ["Documento", inf.documento || "—"], ["Empresa", inf.empresa], ["Departamento", inf.departamento || "—"],
+                   ["Cargo", inf.cargo || "—"], ["Cuenta de reembolso", inf.iban || "—"], ["Periodo", per],
                    ["Nº de informe", inf.numero], ["Fecha de cierre", inf.cierre ? new Date(inf.cierre + "T12:00:00") : "Mes abierto (borrador)"], ["Moneda de reembolso", base]];
     datos.forEach(([k, v], i) => {
       ws.getCell(5 + i, 1).value = k; ws.getCell(5 + i, 1).font = fG;

@@ -28,9 +28,15 @@ function copiaDiaria() {
   const ss = hoja_();
   const porMes = {};
   let fotos = 0;
-  listar_('/usuarios', true).forEach(function (u) {
+  // Solo se copian tus datos: si otras personas usan la app con su cuenta, sus gastos no pasan a tu Drive.
+  // Tu usuario es el que guardó el primer informe en Drive (UID_APP); si aún no hay ninguno y solo hay un usuario, es ese.
+  const todos = listar_('/usuarios', true);
+  const dueno = PropertiesService.getScriptProperties().getProperty('UID_APP') || (todos.length === 1 ? todos[0]._id : null);
+  if (!dueno) { Logger.log('Hay varios usuarios: genera un informe con la copia en Drive activada para identificar el tuyo.'); return; }
+  todos.filter(function (u) { return u._id === dueno; }).forEach(function (u) {
     const uid = u._id;
     const perfil = u;
+    perfil.nombre = [u.nombre, u.apellidos].filter(Boolean).join(' ');
     const meses = {};
     listar_('/usuarios/' + uid + '/meses').forEach(function (m) { meses[m._id] = m; });
     const gastos = listar_('/usuarios/' + uid + '/gastos').filter(function (g) { return g.fecha && g.tipo; });

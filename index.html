@@ -28,6 +28,26 @@
     <button class="btn" type="submit" id="l-entrar">Entrar</button>
     <button class="enlace" type="button" id="l-olvido">He olvidado mi contraseña</button>
     <div id="l-msg" role="status"></div>
+    <button class="btn sec" type="button" id="l-crear" style="margin-top:18px">Crear una cuenta nueva</button>
+  </form>
+</section>
+<section class="login oculto" id="vista-registro">
+  <img src="icons/logo.png" alt="Tespa">
+  <h1>Crear cuenta</h1>
+  <form id="form-registro" novalidate>
+    <div class="fila">
+      <div><label class="l" for="r-nombre">Nombre</label><input id="r-nombre" autocomplete="given-name" required></div>
+      <div><label class="l" for="r-apellidos">Apellidos</label><input id="r-apellidos" autocomplete="family-name" required></div>
+    </div>
+    <label class="l" for="r-email">Usuario (tu correo)</label>
+    <input type="email" id="r-email" autocomplete="username" required>
+    <label class="l" for="r-pass">Contraseña</label>
+    <input type="password" id="r-pass" autocomplete="new-password" placeholder="Mínimo 6 caracteres" required>
+    <label class="l" for="r-pass2">Repite la contraseña</label>
+    <input type="password" id="r-pass2" autocomplete="new-password" required>
+    <button class="btn" type="submit" id="r-crear">Crear cuenta y entrar</button>
+    <button class="enlace" type="button" id="r-volver">Ya tengo cuenta: volver a entrar</button>
+    <div id="r-msg" role="status"></div>
   </form>
 </section>
 <div class="login" id="vista-carga"><img src="icons/logo.png" alt="Tespa"><p style="text-align:center;color:var(--mut)">Cargando…</p></div>
@@ -41,6 +61,7 @@
   <button role="tab" id="tab-nuevo" aria-selected="true">Nuevo gasto</button>
   <button role="tab" id="tab-lista" aria-selected="false">Mis gastos</button>
   <button role="tab" id="tab-inf" aria-selected="false">Informes</button>
+  <button role="tab" id="tab-perfil" aria-selected="false">Perfil</button>
 </nav>
 
 <section id="v-nuevo">
@@ -111,10 +132,7 @@
   <div class="totales" id="i-tot"></div>
   <div class="card">
     <div class="top"><div class="tit">Datos del informe</div><span class="pill" id="i-estado"></span></div>
-    <div class="fila">
-      <div><label class="l" for="i-nombre">Nombre del empleado</label><input id="i-nombre" autocomplete="name"></div>
-      <div><label class="l" for="i-dep">Departamento</label><input id="i-dep" placeholder="Opcional"></div>
-    </div>
+    <div id="i-perfil" style="font-size:15px;margin-bottom:4px"></div>
     <div class="fila">
       <div><label class="l" for="i-ant">Anticipo recibido (EUR)</label><input id="i-ant" inputmode="decimal" placeholder="0,00"></div>
     </div>
@@ -134,6 +152,40 @@
   <div id="i-msg"></div>
 </section>
 
+<section id="v-perfil" class="oculto">
+  <div class="card">
+    <div class="top"><div class="tit">Datos personales</div></div>
+    <div class="fila">
+      <div><label class="l" for="p-nombre">Nombre</label><input id="p-nombre" autocomplete="given-name"></div>
+      <div><label class="l" for="p-apellidos">Apellidos</label><input id="p-apellidos" autocomplete="family-name"></div>
+    </div>
+    <div class="fila">
+      <div><label class="l" for="p-doc">Documento de identidad</label><input id="p-doc" placeholder="DNI, NIE o cédula" autocomplete="off"></div>
+      <div><label class="l" for="p-tel">Teléfono</label><input id="p-tel" type="tel" autocomplete="tel"></div>
+    </div>
+    <label class="l" for="p-correo">Correo de contacto</label><input id="p-correo" type="email" autocomplete="email">
+    <div class="fila">
+      <div><label class="l" for="p-empresa">Empresa</label><input id="p-empresa" placeholder="Tespa" autocomplete="organization"></div>
+      <div><label class="l" for="p-dep">Departamento</label><input id="p-dep" placeholder="Opcional"></div>
+    </div>
+    <label class="l" for="p-cargo">Cargo</label><input id="p-cargo" placeholder="Opcional" autocomplete="organization-title">
+    <label class="l" for="p-iban">Cuenta para el reembolso (IBAN)</label><input id="p-iban" placeholder="ES00 0000 0000 0000 0000 0000" autocomplete="off" spellcheck="false">
+    <div style="margin-top:4px;font-size:13px;color:var(--mut)">Estos datos salen en la cabecera del informe PDF y Excel.</div>
+    <button class="btn" type="button" id="p-guardar">Guardar datos</button>
+    <div id="p-msg" role="status"></div>
+  </div>
+  <div class="card oculto" id="p-cuenta">
+    <div class="top"><div class="tit">Usuario y contraseña</div></div>
+    <label class="l" for="p-usuario">Usuario (correo con el que entras)</label><input id="p-usuario" disabled>
+    <label class="l" for="p-pass0">Contraseña actual</label><input type="password" id="p-pass0" autocomplete="current-password">
+    <div class="fila">
+      <div><label class="l" for="p-pass1">Nueva contraseña</label><input type="password" id="p-pass1" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></div>
+      <div><label class="l" for="p-pass2">Repite la nueva</label><input type="password" id="p-pass2" autocomplete="new-password"></div>
+    </div>
+    <button class="btn sec" type="button" id="p-cambiar">Cambiar contraseña</button>
+    <div id="p-msg2" role="status"></div>
+  </div>
+</section>
 <section id="v-lista" class="oculto">
   <div class="mesnav">
     <button id="mes-ant">‹ Mes anterior</button>

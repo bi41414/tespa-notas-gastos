@@ -2,6 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
+  createUserWithEmailAndPassword, updatePassword, reauthenticateWithCredential, EmailAuthProvider,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -135,6 +136,16 @@ window.subirDrive = async (url, nombre, blob) => {
   if (!j) throw new Error('respuesta no válida (revisa que la aplicación web tenga acceso "Cualquier usuario")');
   if (!j.ok) throw new Error(j.error || 'error');
   return j;
+};
+
+// Cuenta de acceso (página Perfil): correo de entrada y cambio de contraseña.
+window.cuenta = {
+  correo: () => (auth.currentUser && auth.currentUser.email) || '',
+  async cambiarPass(actual, nueva) {
+    const u = auth.currentUser;
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, actual));
+    await updatePassword(u, nueva);
+  },
 };
 
 const CATS = {Operativo:["Comida","Combustible","Compra material","Otros"], Viaje:["Comida/cena","Taxis","Tiquetes","Otros"]};
@@ -274,6 +285,8 @@ function vista(v) {
   $("#v-hecho").classList.toggle("oculto", v !== "hecho");
   $("#tab-inf").setAttribute("aria-selected", v === "inf");
   $("#v-inf").classList.toggle("oculto", v !== "inf");
+  $("#tab-perfil").setAttribute("aria-selected", v === "perfil");
+  $("#v-perfil").classList.toggle("oculto", v !== "perfil");
   if (v === "lista") render();
   if (v === "inf") renderInf();
 }
@@ -493,7 +506,10 @@ function renderInf() {
   $("#i-drive-box").classList.toggle("oculto", !window.subirDrive);
   if (document.activeElement !== $("#i-drive")) $("#i-drive").value = config.driveUrl || "";
   if (document.activeElement !== $("#i-ant")) $("#i-ant").value = dm.anticipo ? fmt(dm.anticipo) : "";
-  for (const id of ["#i-ant", "#i-nombre", "#i-dep"]) $(id).disabled = dm.cerrado;
+  $("#i-ant").disabled = dm.cerrado;
+  const np = nombreCompleto() || nombreCuenta;
+  $("#i-perfil").innerHTML = np ? `Empleado: <b>${esc(np)}</b>${config.departamento ? " · " + esc(config.departamento) : ""} <button class="salir" type="button" data-perfil>Cambiar en Perfil</button>`
+    : `<div class="aviso err" style="margin:0">Falta tu nombre para el informe. <button class="salir" type="button" data-perfil>Complétalo en Perfil</button></div>`;
   pintando = false;
   // Totales en EUR
   const faltan = divs.filter(d => !(dm.tasas[d] > 0));
@@ -531,8 +547,55 @@ $("#i-drive").addEventListener("change", () => {
   $("#i-drive-info").textContent = v ? "Guardado. Los próximos informes se copiarán en Drive." : "Copia en Drive desactivada.";
 });
 $("#i-ant").addEventListener("change", () => { const v = leerImporte($("#i-ant").value || "0"); guardarMes({anticipo: v > 0 ? Math.round(v*100)/100 : 0}).then(renderInf); });
-const guardarConfig = () => col && col.doc("_config").set({nombre: $("#i-nombre").value.trim(), departamento: $("#i-dep").value.trim()}).catch(() => {});
-$("#i-nombre").addEventListener("change", guardarConfig); $("#i-dep").addEventListener("change", guardarConfig);
+$("#i-perfil").addEventListener("click", e => { if (e.target.closest("[data-perfil]")) { vista("perfil"); pintarPerfil(); } });
+// ---------- Perfil ----------
+const PCAMPO = {nombre: "#p-nombre", apellidos: "#p-apellidos", documento: "#p-doc", telefono: "#p-tel", correo: "#p-correo",
+  empresa: "#p-empresa", departamento: "#p-dep", cargo: "#p-cargo", iban: "#p-iban"};
+function nombreCompleto() { return [config.nombre, config.apellidos].map(x => (x || "").trim()).filter(Boolean).join(" "); }
+function pintarPerfil() {
+  for (const k in PCAMPO) {
+    const el = $(PCAMPO[k]);
+    if (document.activeElement === el || el.dataset.sucio) continue;
+    el.value = config[k] || (k === "correo" && window.cuenta ? window.cuenta.correo() : "");
+  }
+  $("#p-cuenta").classList.toggle("oculto", !window.cuenta);
+  if (window.cuenta) $("#p-usuario").value = window.cuenta.correo();
+  const n = nombreCompleto(); if (n) $("#nombre").textContent = n;
+}
+for (const k in PCAMPO) $(PCAMPO[k]).addEventListener("input", e => { e.target.dataset.sucio = "1"; });
+$("#p-guardar").onclick = async () => {
+  if (!col) return msg("#p-msg", "err", "No hay conexión con el almacenamiento. Prueba a recargar la página.");
+  const d = {}; for (const k in PCAMPO) d[k] = $(PCAMPO[k]).value.trim();
+  d.iban = d.iban.toUpperCase();
+  if (!d.nombre) return msg("#p-msg", "err", "Escribe tu nombre.");
+  if (d.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.correo)) return msg("#p-msg", "err", "El correo de contacto no parece válido.");
+  $("#p-guardar").disabled = true;
+  try {
+    await col.doc("_config").set({...config, ...d});
+    Object.assign(config, d);
+    for (const k in PCAMPO) delete $(PCAMPO[k]).dataset.sucio;
+    pintarPerfil(); msg("#p-msg", "ok", "Datos guardados.");
+  } catch (err) { console.error(err); msg("#p-msg", "err", "No se pudieron guardar los datos. " + motivo(err)); }
+  finally { $("#p-guardar").disabled = false; }
+};
+$("#p-cambiar").onclick = async () => {
+  const p0 = $("#p-pass0").value, p1 = $("#p-pass1").value, p2 = $("#p-pass2").value;
+  if (!p0) return msg("#p-msg2", "err", "Escribe tu contraseña actual.");
+  if (p1.length < 6) return msg("#p-msg2", "err", "La nueva contraseña debe tener al menos 6 caracteres.");
+  if (p1 !== p2) return msg("#p-msg2", "err", "Las dos contraseñas nuevas no coinciden.");
+  $("#p-cambiar").disabled = true;
+  try {
+    await window.cuenta.cambiarPass(p0, p1);
+    $("#p-pass0").value = $("#p-pass1").value = $("#p-pass2").value = "";
+    msg("#p-msg2", "ok", "Contraseña cambiada. La próxima vez entra con la nueva.");
+  } catch (err) {
+    const c = err && err.code || "";
+    msg("#p-msg2", "err", /wrong-password|invalid-credential|invalid-login/.test(c) ? "La contraseña actual no es correcta."
+      : /too-many-requests/.test(c) ? "Demasiados intentos. Espera unos minutos." : /network/.test(c) ? "Sin conexión. Inténtalo de nuevo." : "No se pudo cambiar la contraseña.");
+  } finally { $("#p-cambiar").disabled = false; }
+};
+$("#tab-perfil").onclick = () => { vista("perfil"); pintarPerfil(); };
+
 
 $("#i-cerrar").onclick = async () => {
   const dm = datosMes(imes());
@@ -566,7 +629,8 @@ async function datosInforme(conImagenes) {
     }
   }
   const lg = document.querySelector("header img");
-  return {empleado: $("#i-nombre").value.trim() || nombreCuenta || "Empleado", empresa: "Tespa", departamento: $("#i-dep").value.trim(),
+  return {empleado: nombreCompleto() || nombreCuenta || "Empleado", empresa: config.empresa || "Tespa", departamento: config.departamento || "",
+          documento: config.documento || "", cargo: config.cargo || "", iban: config.iban || "",
           numero: `NG-${mes}`, mes: m, anio: y, cierre: dm.cerrado ? dm.fechaCierre : "", generado: hoy(), base: BASE,
           tasas: dm.tasas, fuente: "", anticipo: dm.anticipo, gastos: gs, logo: await logoPDF(), logoW: 600, logoH: 351};
 }
@@ -622,7 +686,7 @@ renderInf();
 
 
 // ---------------- Sesión
-const vistas = (v) => { for (const id of ['vista-login', 'vista-app', 'vista-carga']) document.getElementById(id).classList.toggle('oculto', id !== v); };
+const vistas = (v) => { for (const id of ['vista-login', 'vista-registro', 'vista-app', 'vista-carga']) document.getElementById(id).classList.toggle('oculto', id !== v); };
 const msgLogin = (clase, t) => msg('#l-msg', clase, t);
 $('#l-ver').onclick = () => { const p = $('#l-pass'); p.type = p.type === 'password' ? 'text' : 'password'; $('#l-ver').textContent = p.type === 'password' ? 'Ver' : 'Ocultar'; };
 $('#form-login').addEventListener('submit', async (e) => {
@@ -645,12 +709,35 @@ $('#l-olvido').onclick = async () => {
   catch (e) { msgLogin('err', 'No se pudo enviar el correo. Revisa la dirección.'); }
 };
 $('#salir').onclick = () => signOut(auth);
+// Registro de una cuenta nueva: cada persona ve solo sus propios gastos.
+$('#l-crear').onclick = () => { $('#r-email').value = $('#l-email').value.trim(); $('#r-msg').innerHTML = ''; vistas('vista-registro'); $('#r-nombre').focus(); };
+$('#r-volver').onclick = () => vistas('vista-login');
+$('#form-registro').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nombre = $('#r-nombre').value.trim(), apellidos = $('#r-apellidos').value.trim(), email = $('#r-email').value.trim();
+  const p1 = $('#r-pass').value, p2 = $('#r-pass2').value;
+  const err = (t) => msg('#r-msg', 'err', t);
+  if (!nombre || !apellidos) return err('Escribe tu nombre y tus apellidos.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Escribe un correo válido: será tu usuario.');
+  if (p1.length < 6) return err('La contraseña debe tener al menos 6 caracteres.');
+  if (p1 !== p2) return err('Las dos contraseñas no coinciden.');
+  $('#r-crear').disabled = true;
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email, p1);
+    await rapido(setDoc(doc(fs, 'usuarios', cred.user.uid), { nombre, apellidos, correo: email, empresa: 'Tespa' }, { merge: true }));
+  } catch (e2) {
+    const c = (e2 && e2.code) || '';
+    err(c === 'auth/email-already-in-use' ? 'Ya existe una cuenta con ese correo. Vuelve atrás y entra, o usa "He olvidado mi contraseña".'
+      : c === 'auth/weak-password' ? 'La contraseña es demasiado débil.' : c === 'auth/operation-not-allowed' ? 'El registro de cuentas está desactivado.'
+      : c === 'auth/network-request-failed' ? 'Sin conexión. Inténtalo de nuevo.' : 'No se pudo crear la cuenta.');
+  } finally { $('#r-crear').disabled = false; }
+});
 
 onAuthStateChanged(auth, (user) => {
   if (unsub) { unsub(); unsub = null; }
   if (!user) {
     col = null; db = null; assets = null; uidActual = null; gastos = []; meses = {}; config = {}; cacheTk.clear();
-    $('#i-nombre').value = ''; $('#i-dep').value = '';
+    for (const k in PCAMPO) { $(PCAMPO[k]).value = ''; delete $(PCAMPO[k]).dataset.sucio; }
     vistas('vista-login');
     return;
   }
@@ -666,9 +753,7 @@ onAuthStateChanged(auth, (user) => {
     gastos = snap.docs.map((s) => ({ id: s.id, ...s.data() })).filter((g) => g.fecha && g.tipo);
     meses = {}; config = {};
     for (const s of snap.docs) { if (s.id === '_config') config = s.data(); else if (s.id.startsWith('_mes-')) meses[s.id.slice(5)] = s.data(); }
-    if (!$('#i-nombre').value) $('#i-nombre').value = config.nombre || '';
-    if (!$('#i-dep').value) $('#i-dep').value = config.departamento || '';
-    if (config.nombre) $('#nombre').textContent = config.nombre;
+    pintarPerfil();
     $('#estado').textContent = navigator.onLine ? 'Gastos guardados en la nube' : 'Sin conexión: se enviarán al volver';
     if (!$('#v-inf').classList.contains('oculto')) renderInf();
     render();

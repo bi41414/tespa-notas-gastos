@@ -28,6 +28,18 @@ Todo se hace con tu cuenta de Google en https://console.firebase.google.com
 - Aparece el icono **TESPA Gastos**. La sesión queda abierta hasta que pulses "Cerrar sesión".
 - Sin cobertura se pueden seguir registrando gastos: se envían solos al volver la conexión.
 
+## Otras personas
+
+Cualquiera puede usar la app con su propia cuenta:
+
+1. Abre https://bi41414.github.io/tespa-notas-gastos/ en el móvil (Safari en iPhone, Chrome en Android).
+2. Pulsa **Crear una cuenta nueva**: nombre, apellidos, correo (será su usuario) y contraseña.
+3. Instálala en el móvil como se explica arriba (Compartir > Añadir a pantalla de inicio).
+
+Cada persona solo ve sus propios gastos. La copia en Drive (diaria e informes) es solo para el dueño del script. En **Perfil** cada uno completa sus datos (documento, teléfono, departamento, cargo, IBAN), que salen en la cabecera del informe, y puede cambiar su contraseña.
+
+Límites del plan gratuito de Firebase (Spark): 1 GB de datos en total (unas 1.500-2.500 fotos de tickets entre todos), 50.000 lecturas y 20.000 escrituras al día. Para cerrar el registro a gente nueva: Firebase > Authentication > Configuración > Acciones del usuario > desmarca **Habilitar la creación (registro)**.
+
 ## Cómo se usa
 
 - **Nuevo gasto:** Operativo (comida, combustible, compra material, otros) o Viaje (comida/cena, taxis, tiquetes, otros, con país). Fecha, importe, divisa (EUR por defecto), forma de pago (contado o tarjeta de crédito) y comentarios. Si la divisa no es EUR, la app calcula el total en euros con el cambio del día del gasto (tipos diarios gratuitos de fawazahmed0/exchange-api; respaldo: Banco Central Europeo vía Frankfurter). Se puede corregir a mano, por ejemplo con lo que cobró la tarjeta. Ese total es el que usa el informe. Al guardar pide la foto del ticket; se puede añadir más tarde o marcar "no tiene ticket". Después: "+ Registrar otro gasto" o "Corregir este gasto".
