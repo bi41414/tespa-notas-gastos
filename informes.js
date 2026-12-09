@@ -71,7 +71,7 @@ const INF = (() => {
     // Datos generales
     const datos = [["Empleado", inf.empleado, "Nº de informe", inf.numero], ["Empresa", inf.empresa, "Moneda de reembolso", base],
                    ["Departamento", [inf.departamento, inf.cargo].filter(Boolean).join(" · ") || "—", "Fecha de cierre", inf.cierre ? fF(inf.cierre) : "Mes abierto (borrador)"],
-                   ["Documento", inf.documento || "—", "Cuenta de reembolso", inf.iban || "—"]];
+                   ["Documento", inf.documento || "—", "Teléfono", inf.telefono || "—"]];
     doc.setFillColor(...GRIS_FONDO); doc.rect(L, y, W, 27, "F");
     datos.forEach((f, i) => {
       const yy = y + 5.5 + i * 6.2;
@@ -181,7 +181,7 @@ const INF = (() => {
     const ws = wb.addWorksheet("Resumen");
     cab(ws, "Nota de gastos");
     const datos = [["Empleado", inf.empleado], ["Documento", inf.documento || "—"], ["Empresa", inf.empresa], ["Departamento", inf.departamento || "—"],
-                   ["Cargo", inf.cargo || "—"], ["Cuenta de reembolso", inf.iban || "—"], ["Periodo", per],
+                   ["Cargo", inf.cargo || "—"], ["Teléfono", inf.telefono || "—"], ["Periodo", per],
                    ["Nº de informe", inf.numero], ["Fecha de cierre", inf.cierre ? new Date(inf.cierre + "T12:00:00") : "Mes abierto (borrador)"], ["Moneda de reembolso", base]];
     datos.forEach(([k, v], i) => {
       ws.getCell(5 + i, 1).value = k; ws.getCell(5 + i, 1).font = fG;

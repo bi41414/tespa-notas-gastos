@@ -550,7 +550,7 @@ $("#i-ant").addEventListener("change", () => { const v = leerImporte($("#i-ant")
 $("#i-perfil").addEventListener("click", e => { if (e.target.closest("[data-perfil]")) { vista("perfil"); pintarPerfil(); } });
 // ---------- Perfil ----------
 const PCAMPO = {nombre: "#p-nombre", apellidos: "#p-apellidos", documento: "#p-doc", telefono: "#p-tel", correo: "#p-correo",
-  empresa: "#p-empresa", departamento: "#p-dep", cargo: "#p-cargo", iban: "#p-iban"};
+  empresa: "#p-empresa", departamento: "#p-dep", cargo: "#p-cargo"};
 function nombreCompleto() { return [config.nombre, config.apellidos].map(x => (x || "").trim()).filter(Boolean).join(" "); }
 function pintarPerfil() {
   for (const k in PCAMPO) {
@@ -566,7 +566,6 @@ for (const k in PCAMPO) $(PCAMPO[k]).addEventListener("input", e => { e.target.d
 $("#p-guardar").onclick = async () => {
   if (!col) return msg("#p-msg", "err", "No hay conexión con el almacenamiento. Prueba a recargar la página.");
   const d = {}; for (const k in PCAMPO) d[k] = $(PCAMPO[k]).value.trim();
-  d.iban = d.iban.toUpperCase();
   if (!d.nombre) return msg("#p-msg", "err", "Escribe tu nombre.");
   if (d.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.correo)) return msg("#p-msg", "err", "El correo de contacto no parece válido.");
   $("#p-guardar").disabled = true;
@@ -630,7 +629,7 @@ async function datosInforme(conImagenes) {
   }
   const lg = document.querySelector("header img");
   return {empleado: nombreCompleto() || nombreCuenta || "Empleado", empresa: config.empresa || "Tespa", departamento: config.departamento || "",
-          documento: config.documento || "", cargo: config.cargo || "", iban: config.iban || "",
+          documento: config.documento || "", cargo: config.cargo || "", telefono: config.telefono || "",
           numero: `NG-${mes}`, mes: m, anio: y, cierre: dm.cerrado ? dm.fechaCierre : "", generado: hoy(), base: BASE,
           tasas: dm.tasas, fuente: "", anticipo: dm.anticipo, gastos: gs, logo: await logoPDF(), logoW: 600, logoH: 351};
 }

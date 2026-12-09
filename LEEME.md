@@ -36,7 +36,7 @@ Cualquiera puede usar la app con su propia cuenta:
 2. Pulsa **Crear una cuenta nueva**: nombre, apellidos, correo (será su usuario) y contraseña.
 3. Instálala en el móvil como se explica arriba (Compartir > Añadir a pantalla de inicio).
 
-Cada persona solo ve sus propios gastos. La copia en Drive (diaria e informes) es solo para el dueño del script. En **Perfil** cada uno completa sus datos (documento, teléfono, departamento, cargo, IBAN), que salen en la cabecera del informe, y puede cambiar su contraseña.
+Cada persona solo ve sus propios gastos. La copia en Drive (diaria e informes) es solo para el dueño del script. En **Perfil** cada uno completa sus datos (documento, teléfono, departamento, cargo), que salen en la cabecera del informe, y puede cambiar su contraseña.
 
 Límites del plan gratuito de Firebase (Spark): 1 GB de datos en total (unas 1.500-2.500 fotos de tickets entre todos), 50.000 lecturas y 20.000 escrituras al día. Para cerrar el registro a gente nueva: Firebase > Authentication > Configuración > Acciones del usuario > desmarca **Habilitar la creación (registro)**.
 
